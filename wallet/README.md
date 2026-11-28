@@ -234,5 +234,18 @@ For a local browser fixture, run `npx tsx test/http-fixture.ts "$RELEASE_DIR"` f
 The browser profile, and with it the tabs' keys and IndexedDB, lives in `PROFILE_DIR` (default: `unicity-demo-e2e-profile` in the OS temp directory). Successive runs therefore continue the same wallets. Delete the directory
 to start with new keys. Set `CHROME` if Chromium is not at the macOS default path, and `CHROME_ARGS` for flags such as `--no-sandbox`. The exit status is 1 if a step failed.
 
-**Funding is manual.** The faucet's hCaptcha rejects localhost. Instead, send tab A some UCT (about 0.2 is plenty for a 0.1 deposit and the gas) from a funded account on the server, signing on the server so the key never leaves it (the package's faucet account, with `cast send` from the tools image).
+**Funding is manual.** The faucet's hCaptcha rejects localhost. Instead, send tab A some UCT (about 0.2 is plenty for a 0.1 deposit and the gas) from the private generation's funder account, signing on the server so the key stays there.
 Transfer verification needs no gas. Fund tab B only if it will make its own EVM return.
+
+## Zero-config smoke in Firefox and Chromium
+
+Serve the built demo on loopback as above, with the RPC gateway and release files for a private generation. Use a funding executable that takes the new wallet's EVM address as its only argument, sends test UCT from that generation's funder, and returns after the transfer is mined. The browser starts with a fresh profile, uses the prefilled policy, and finishes a 0.1 UCT deposit, mint, burn, backup download, reload and certified redemption. Both browsers use their real Blob URL downloads. The smoke disables Chromium's native file picker so it exercises the same fallback as Firefox.
+
+```sh
+npm install --no-save --package-lock=false playwright@1.65.1
+npx playwright install firefox chromium
+FUND_WALLET=/path/to/private-funder node e2e/browser-smoke.mjs \
+  http://127.0.0.1:4173/demo/ ./new-smoke-evidence
+```
+
+Set `PLAYWRIGHT_WS` to use an existing Playwright server. Set `PLAYWRIGHT_MODULE` to the path or file URL of its client module if installed outside `wallet/`. The output contains screenshots, console logs, timings, checksums and private backup files. Keep it private.
