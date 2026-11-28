@@ -46,13 +46,17 @@ async function checkedFetch(url, options) {
   return response;
 }
 
-async function rpc(method, params = []) {
-  const response = await checkedFetch(rpcUrl, {
+async function rpc(method, params = [], page) {
+  const request = {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-  });
-  const reply = await response.json();
+  };
+  const reply = page ? await page.evaluate(async ({ url, request }) => {
+    const response = await fetch(url, { ...request, mode: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error(`/rpc: HTTP ${response.status}`);
+    return response.json();
+  }, { url: rpcUrl, request }) : await (await checkedFetch(rpcUrl, request)).json();
   assert(reply?.jsonrpc === '2.0' && reply.id === 1 && !reply.error && Object.hasOwn(reply, 'result'), `${method} failed on the fixture RPC`);
   return reply.result;
 }
@@ -65,12 +69,16 @@ function checkRelease(bytes) {
   assert(typeof genesis === 'string' && genesis.toLowerCase() === fixture.genesisHash, 'release genesis differs from SMOKE_FIXTURE');
 }
 
+async function verifyRpcIdentity(page) {
+  const chain = await rpc('eth_chainId', [], page);
+  assert(typeof chain === 'string' && /^0x[0-9a-f]+$/i.test(chain) && BigInt(chain) === BigInt(fixture.chainId), 'RPC chain ID differs from SMOKE_FIXTURE');
+  const genesis = await rpc('eth_getBlockByNumber', ['0x0', false], page);
+  assert(typeof genesis?.hash === 'string' && genesis.hash.toLowerCase() === fixture.genesisHash, 'RPC genesis differs from SMOKE_FIXTURE');
+}
+
 async function verifyFixture() {
   checkRelease(Buffer.from(await (await checkedFetch(releaseUrl)).arrayBuffer()));
-  const chain = await rpc('eth_chainId');
-  assert(typeof chain === 'string' && /^0x[0-9a-f]+$/i.test(chain) && BigInt(chain) === BigInt(fixture.chainId), 'RPC chain ID differs from SMOKE_FIXTURE');
-  const genesis = await rpc('eth_getBlockByNumber', ['0x0', false]);
-  assert(typeof genesis?.hash === 'string' && genesis.hash.toLowerCase() === fixture.genesisHash, 'RPC genesis differs from SMOKE_FIXTURE');
+  await verifyRpcIdentity();
 }
 
 async function fundWallet(address) {
@@ -203,6 +211,7 @@ async function smoke({ name, browser, userAgent }) {
     });
     await shot('01-connected');
     await stage('fund', () => fundWallet(result.address));
+    await verifyRpcIdentity(page);
     await row('deposit').locator('input').fill('0.1');
     await step('deposit');
     await step('mint');
@@ -212,6 +221,7 @@ async function smoke({ name, browser, userAgent }) {
     const burnFile = 'burn.private.json';
     let burnBackup;
     await stage('burn', async () => {
+      await verifyRpcIdentity(page);
       const download = page.waitForEvent('download', { timeout: 60_000 });
       const confirmation = page.waitForEvent('dialog', { timeout: 60_000 }).then(async (dialog) => {
         try {
@@ -253,6 +263,7 @@ async function smoke({ name, browser, userAgent }) {
       assert.match(await chosen.innerText(), /0\.1 UCT · burned$/);
       return 'same wallet and burned return restored';
     });
+    await verifyRpcIdentity(page);
     await step('redeem');
     assert.match(result.stages.redeem.detail, /^paid 0\.1 UCT\b/);
     await shot('04-paid');
