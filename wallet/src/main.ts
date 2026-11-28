@@ -12,7 +12,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 
 import { abs, COMPATIBLE_RELEASE_PLUGIN, DEFAULTS, loadSettings, pinOverridden, RELEASE_DIGEST, saveSettings, type Settings } from './config.js';
-import { Evm, isAddress } from './evm.js';
+import { isAddress } from './evm.js';
 import * as faucet from './faucet.js';
 import { forgeRelabelled, forgeUnknownKeys, sealTable, verdict } from './forge.js';
 import { acceptToken, announceHandoff, Handoff, type Peer } from './handoff.js';
@@ -24,7 +24,7 @@ import { READ_ONLY_OK, VALUE_STEPS, importBlock, OperationGuard, refusal } from 
 import { burnerFrom, loadExisting, loadOrCreateDurable, parseBackup, replaceKeyDurable, toMnemonic, type Burner } from './keys.js';
 import * as nb2 from './nb2.js';
 import { checkReleaseDigest, checkRevision, fetchRelease, type Published } from './release.js';
-import { defaultPayerPolicy, encodeReturnBackup, prefillPolicy, readPayerPolicy } from './recovery.js';
+import { PolicyPrefill, defaultPayerPolicy, encodeReturnBackup, prefillPolicy, readPayerPolicy } from './recovery.js';
 import { chooseReturnBackup, type SaveReturnBackup } from './return-backup.js';
 import { load, loadJson, PROFILE, remove, save, saveJson } from './store.js';
 import { getToken, initTokens, listTokens, patchToken, putToken, putTokens, tokensOpen, type Phase, type TokenRecord } from './tokens.js';
@@ -123,6 +123,7 @@ const NO_PIN = 'This build has no trust pin (VITE_TRUST_PIN, wallet/.env.product
   + 'the trust root from the server it is meant to check. Rebuild with the pin, or set one under Network settings (developer option).';
 
 async function connect(): Promise<string> {
+  policyPrefill.stop();
   const agg = new AggregatorClient(abs(settings.aggregator));
   const pin = settings.trustPin.trim();
   if (!pin) throw new Error(NO_PIN);
@@ -266,47 +267,64 @@ const policyInput = h('textarea', { id: 'return-policy', rows: '5', 'aria-label'
 // Clear policies retained by the earlier build. The current input stays in this page only.
 remove('return.policy');
 const coldRoute = h('input', { type: 'checkbox', 'aria-label': 'use continuation if ordinary no longer fits' });
-const policy = () => policyInput.value.trim() ? readPayerPolicy(policyInput.value) : undefined;
+function policy() {
+  const text = policyInput.value;
+  if (!text.trim()) {
+    fact('payer policy', 'none');
+    return undefined;
+  }
+  const p = readPayerPolicy(text);
+  fact('payer policy', `gas ${p.gas}, signed bytes ${p.signedBytes}, calldata bytes ${p.calldataBytes}, max nonce ${p.maxNonce}, `
+    + `max fee ${p.maxFeePerGas} wei/gas, max tip ${p.maxPriorityFeePerGas} wei/gas, `
+    + `max transaction fee ${p.maxTransactionFee === undefined ? 'unspecified' : `${p.maxTransactionFee} wei`}, `
+    + `fee budget ${p.feeBudget} wei, ${p.archives.length} archives`);
+  return p;
+}
 /** The policy text the wallet derives from the release limits and the gateway's gas price (undefined price: the reference constants). */
-async function derivedPolicy(): Promise<{ text: string; priced: boolean }> {
-  const s = sess();
+async function derivedPolicy(s: nb2.Session): Promise<{ text: string; priced: boolean }> {
   const lim = (k: string): bigint | undefined => {
-    const v = published?.release.limits?.[k]?.value;
+    const v = s.published.release.limits?.[k]?.value;
     try { return typeof v === 'string' || typeof v === 'number' ? BigInt(v) : undefined; } catch { return undefined; }
   };
   let gasPrice: bigint | undefined;
-  try { gasPrice = BigInt(await new Evm(abs(settings.rpc), s.bridge.cfg.chainId).rpc<string>('eth_gasPrice')); } catch { /* reference price */ }
+  try { gasPrice = BigInt(await s.bridge.evm.rpc.call<string>('eth_gasPrice', [])); } catch { /* reference price */ }
   return { priced: gasPrice !== undefined, text: defaultPayerPolicy({ gas: s.pins.userGasLimit, signedBytes: lim('maxEncodedTxBytes') ?? s.pins.maxEncodedTxBytes,
     calldataBytes: lim('calldataBytes'), gasPrice }) };
 }
 /** Set by an unpriced prefill: the exact text the wallet put in, until a gas price can be read or the user edits it. */
 let unpricedFill: string | null = null;
 let policyNote = '';
-let retryTimer: ReturnType<typeof setInterval> | undefined;
+const policyPrefill = new PolicyPrefill();
 /** Fill an empty policy box (never user text) at connect, and retry quietly while the gas price was unreadable. */
 async function prefillDefaultPolicy(): Promise<void> {
-  const d = await derivedPolicy();
-  const text = prefillPolicy(policyInput.value, unpricedFill, d.text);
-  if (text === undefined) { unpricedFill = null; policyNote = ''; clearInterval(retryTimer); return; }
-  policyInput.value = text;
-  if (d.priced) {
-    unpricedFill = null; policyNote = ''; clearInterval(retryTimer);
-    fact('payer policy', 'prefilled from the release limits and the current gas price: review the ceilings before running');
-  } else {
-    unpricedFill = text;
-    policyNote = 'The gas price could not be read, so the reference fee caps are shown. They are replaced by current ones when it can be read.';
-    fact('payer policy', 'prefilled with the reference constants (gas price unavailable)');
-    clearInterval(retryTimer);
-    retryTimer = setInterval(() => void prefillDefaultPolicy().then(render, () => undefined), 20_000);
-  }
+  const s = sess();
+  let initial = true;
+  await policyPrefill.run(() => derivedPolicy(s), (d) => {
+    const text = prefillPolicy(policyInput.value, unpricedFill, d.text);
+    unpricedFill = text !== undefined && !d.priced ? text : null;
+    policyNote = unpricedFill === null ? ''
+      : 'The gas price could not be read, so the reference fee caps are shown. They are replaced by current ones when it can be read.';
+    if (text !== undefined) {
+      policyInput.value = text;
+      if (initial) fact('payer policy', d.priced
+        ? 'prefilled from the release limits and the current gas price. Review the ceilings before running.'
+        : 'prefilled with the reference constants (gas price unavailable)');
+    }
+    if (!initial) render();
+    initial = false;
+    return unpricedFill !== null;
+  });
 }
 /** The button: overwrite the box with the derived defaults, on request only. */
 async function resetDefaultPolicy(): Promise<void> {
-  const d = await derivedPolicy();
-  policyInput.value = d.text;
-  unpricedFill = null; clearInterval(retryTimer);
-  policyNote = d.priced ? '' : 'The gas price could not be read, so the reference fee caps are shown.';
-  fact('payer policy', 'reset to testnet defaults: review the ceilings before running');
+  const s = sess();
+  await policyPrefill.run(() => derivedPolicy(s), (d) => {
+    policyInput.value = d.text;
+    unpricedFill = null;
+    policyNote = d.priced ? '' : 'The gas price could not be read, so the reference fee caps are shown.';
+    fact('payer policy', 'reset to testnet defaults. Review the ceilings before running.');
+    return false;
+  });
 }
 
 const peerSelect = h('select', { 'aria-label': 'receiving tab' });
@@ -441,10 +459,11 @@ const STEPS: StepDef[] = [
     run: async (saveBackup) => {
       const t = currentOr('select a token');
       const s = sess();
+      const payerPolicy = policy();
       const jr = t.returnId ? await nb2.returnRecord(s, t.returnId) : null;
       let id = t.returnId;
       if (jr === null || jr.status === 'planned') {
-        const plan = await nb2.planReturn(s, bytesOf(t), unhex(jr ? jr.recipient : recipientOf(t)), (why) => fact('waiting', why), kv, policy());
+        const plan = await nb2.planReturn(s, bytesOf(t), unhex(jr ? jr.recipient : recipientOf(t)), (why) => fact('waiting', why), kv, payerPolicy);
         id = `0x${hex(plan.returnId)}`;
         await patchToken(t.id, { returnId: id, recipient: `0x${hex(plan.recipient)}`, burnIndex: plan.a.toString() });
       }
@@ -453,7 +472,7 @@ const STEPS: StepDef[] = [
       await patchToken(t.id, { burning: true });
       let b: Awaited<ReturnType<typeof nb2.burn>>;
       try {
-        b = await nb2.burn(s, unhex(id!), kv, need(saveBackup, 'Choose a private backup file'), (why) => fact('waiting', why), policy());
+        b = await nb2.burn(s, unhex(id!), kv, need(saveBackup, 'Choose a private backup file'), (why) => fact('waiting', why), payerPolicy);
       } catch (e) {
         const r = await nb2.returnRecord(s, id!);
         if (r === null || r.status === 'planned') await patchToken(t.id, { burning: undefined });
@@ -963,4 +982,5 @@ async function start(): Promise<void> {
   });
 }
 render();
+window.addEventListener('pagehide', () => policyPrefill.stop());
 void start();

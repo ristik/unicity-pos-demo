@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { REFERENCE_POLICY, defaultPayerPolicy, prefillPolicy, readPayerPolicy } from '../src/recovery.js';
+import { PolicyPrefill, REFERENCE_POLICY, defaultPayerPolicy, prefillPolicy, readPayerPolicy } from '../src/recovery.js';
 
 test('default payer policy follows the release limits and the gateway gas price', () => {
   const p = readPayerPolicy(defaultPayerPolicy({ gas: 30_000_000n, signedBytes: 131_072n, calldataBytes: 65_536n, gasPrice: 5_000_000n }));
@@ -54,4 +54,41 @@ test('an unpriced prefill is replaced once a price is read, unless the user edit
   assert.equal(prefillPolicy(unpriced, unpriced, priced), priced);
   assert.equal(prefillPolicy(`${unpriced} `, unpriced, priced), undefined);
   assert.equal(prefillPolicy(priced, null, unpriced), undefined);
+});
+
+test('a slow policy read blocks later reads and a stopped prefill cannot update the form', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const prefill = new PolicyPrefill();
+  let resolveFirst!: (value: string) => void;
+  const first = new Promise<string>((resolve) => { resolveFirst = resolve; });
+  const events: string[] = [];
+  const pending = prefill.run(() => { events.push('first read'); return first; }, () => {
+    assert.fail('superseded prefill applied');
+  });
+  await Promise.resolve();
+  t.mock.timers.tick(60_000);
+  prefill.stop();
+  const next = prefill.run(async () => { events.push('second read'); return 'second'; }, (value) => {
+    events.push(value);
+    return false;
+  });
+  await Promise.resolve();
+  assert.deepEqual(events, ['first read']);
+  resolveFirst('old');
+  await Promise.all([pending, next]);
+  assert.deepEqual(events, ['first read', 'second read', 'second']);
+});
+
+test('disconnect clears a scheduled automatic policy retry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const prefill = new PolicyPrefill();
+  let reads = 0;
+  await prefill.run(async () => ++reads, () => true);
+  t.mock.timers.tick(20_000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 2);
+  prefill.stop();
+  t.mock.timers.tick(60_000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 2);
 });

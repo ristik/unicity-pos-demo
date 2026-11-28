@@ -95,6 +95,41 @@ export function prefillPolicy(current: string, unpriced: string | null, next: st
   return undefined;
 }
 
+/** Allow one gas-price read at a time and discard results from a stopped or superseded prefill. */
+export class PolicyPrefill {
+  private generation = 0;
+  private timer?: ReturnType<typeof setTimeout>;
+  private pending = Promise.resolve();
+
+  public stop(): void {
+    this.generation++;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  /** Apply the result of a read. Returning true schedules another read after 20 seconds. */
+  public run<T>(read: () => Promise<T>, apply: (result: T) => boolean): Promise<void> {
+    this.stop();
+    const generation = this.generation;
+    const attempt = async () => {
+      if (generation !== this.generation) return;
+      const result = await read();
+      if (generation === this.generation && apply(result)) {
+        this.timer = setTimeout(() => {
+          this.timer = undefined;
+          void enqueue().catch(() => undefined);
+        }, 20_000);
+      }
+    };
+    const enqueue = (): Promise<void> => {
+      const next = this.pending.then(attempt);
+      this.pending = next.catch(() => undefined);
+      return next;
+    };
+    return enqueue();
+  }
+}
+
 /** Authenticated archives belong behind a fixed same-origin route. A direct reader must be public. */
 function publicArchive(input: string): string {
   if (input === '/archive-rpc') return input;
@@ -137,11 +172,15 @@ async function checkGraph(w: Wallet, release: ReleaseRecovery): Promise<void> {
   const { evm, cfg } = w.bridge;
   const { recovery, runtimeHash, pins, vaultRuntimeHash } = release.deployment;
   const getter = (name: string) => HE(new TextEncoder().encode(name + '()')).subarray(0, 4);
-  const [chainId, gamma, vault, ordinary, code, address, runtime, generation, installedPins] = await Promise.all([
-    evm.chainId(), evm.vaultConfig(cfg.vault), evm.code(cfg.vault), evm.code(cfg.verifier), evm.code(recovery),
-    evm.call(cfg.vault, getter('RECOVERY')), evm.call(cfg.vault, getter('RECOVERY_RUNTIME')),
-    evm.call(cfg.vault, getter('RECOVERY_GENERATION')), evm.call(cfg.vault, getter('RECOVERY_PINS')),
+  const [chainId, gamma, vault, ordinary] = await Promise.all([
+    evm.chainId(), evm.vaultConfig(cfg.vault), evm.code(cfg.vault), evm.code(cfg.verifier),
   ]);
+  const [code, address, runtime, generation] = await Promise.all([
+    evm.code(recovery),
+    evm.call(cfg.vault, getter('RECOVERY')), evm.call(cfg.vault, getter('RECOVERY_RUNTIME')),
+    evm.call(cfg.vault, getter('RECOVERY_GENERATION')),
+  ]);
+  const installedPins = await evm.call(cfg.vault, getter('RECOVERY_PINS'));
   const contractAddress = (value: Uint8Array) => value.length === 32 && value.subarray(0, 12).every((byte) => byte === 0)
     ? value.subarray(12) : new Uint8Array();
   if (chainId !== cfg.chainId || !eq(gamma, w.pins.gamma) || !eq(HE(vault), vaultRuntimeHash!) ||
@@ -151,10 +190,11 @@ async function checkGraph(w: Wallet, release: ReleaseRecovery): Promise<void> {
     throw new WalletError('BadDeployment', 'installed recovery graph differs from the authenticated release');
   }
   const registry = bytes('0xff00000000000000000000000000000000000002', 20);
-  const [receipts, lineage, receiptHash, lineageHash, registryHash] = await Promise.all([
+  const [receipts, lineage, receiptHash, lineageHash] = await Promise.all([
     evm.call(recovery, getter('RECEIPTS')), evm.call(recovery, getter('LINEAGE')),
-    evm.call(recovery, getter('RECEIPTS_HASH')), evm.call(recovery, getter('LINEAGE_HASH')), evm.call(recovery, getter('REGISTRY_HASH')),
+    evm.call(recovery, getter('RECEIPTS_HASH')), evm.call(recovery, getter('LINEAGE_HASH')),
   ]);
+  const registryHash = await evm.call(recovery, getter('REGISTRY_HASH'));
   const helpers = [contractAddress(receipts), contractAddress(lineage), registry];
   const expected = [receiptHash, lineageHash, registryHash];
   if (helpers.some((helper) => helper.length !== 20)) throw new WalletError('BadDeployment', 'invalid recovery helper address');
