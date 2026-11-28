@@ -9,30 +9,102 @@ import { promisify } from 'node:util';
 
 const [url, output, ...selection] = process.argv.slice(2);
 const fund = process.env.FUND_WALLET;
-assert(url && output && fund, 'FUND_WALLET=<executable> node e2e/browser-smoke.mjs <loopback /demo/ URL> <new evidence dir> [firefox|chromium ...]');
-const base = new URL(url);
-assert(['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname) && base.pathname === '/demo/', 'use the private loopback demo');
-const { chromium, firefox } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
-const browsers = { firefox, chromium };
-const names = selection.length ? selection : Object.keys(browsers);
-assert(names.every((name) => Object.hasOwn(browsers, name)), 'choose firefox, chromium or both');
+const fixturePath = process.env.SMOKE_FIXTURE;
+assert(url && output && fund && fixturePath, 'SMOKE_FIXTURE=<pins.json> FUND_WALLET=<executable> node e2e/browser-smoke.mjs <loopback /demo/ URL> <new evidence dir> [firefox|chromium ...]');
+
+function loopbackUrl(value, protocols) {
+  const target = new URL(value);
+  assert(protocols.includes(target.protocol) && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)
+    && !target.username && !target.password, 'use a loopback URL without credentials');
+  return target;
+}
+
+const base = loopbackUrl(url, ['http:', 'https:']);
+assert(base.pathname === '/demo/', 'use the private loopback demo at /demo/');
+const releaseUrl = new URL('/release/nb2-release.json', base).href;
+const rpcUrl = new URL('/rpc', base).href;
+const endpoint = process.env.PLAYWRIGHT_WS && loopbackUrl(process.env.PLAYWRIGHT_WS, ['ws:', 'wss:']).href;
+const engineAgents = { firefox: /\bFirefox\/\d/, chromium: /\b(?:HeadlessChrome|Chrome)\/\d/ };
+const names = selection.length ? selection : Object.keys(engineAgents);
+assert(names.every((name) => Object.hasOwn(engineAgents, name)) && new Set(names).size === names.length, 'choose firefox, chromium or both once');
+
+const hash = /^0x[0-9a-f]{64}$/i;
+const { chainId, genesisHash, releaseSha256 } = JSON.parse(await readFile(fixturePath, 'utf8'));
+assert(Number.isSafeInteger(chainId) && chainId > 0, 'SMOKE_FIXTURE chainId must be a positive safe integer');
+assert(typeof genesisHash === 'string' && hash.test(genesisHash), 'SMOKE_FIXTURE genesisHash must be a 32-byte 0x-prefixed hex hash');
+assert(typeof releaseSha256 === 'string' && /^[0-9a-f]{64}$/i.test(releaseSha256), 'SMOKE_FIXTURE releaseSha256 must be a SHA-256 hex digest');
+const fixture = { chainId, genesisHash: genesisHash.toLowerCase(), releaseSha256: releaseSha256.toLowerCase() };
+
 process.umask(0o077);
-await mkdir(output, { mode: 0o700 });
 
 const runCommand = promisify(execFile);
 const actionTimeout = 180_000;
 
-async function smoke(name) {
+async function checkedFetch(url, options) {
+  const response = await fetch(url, { ...options, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  assert(response.ok, `${new URL(url).pathname}: HTTP ${response.status}`);
+  return response;
+}
+
+async function rpc(method, params = []) {
+  const response = await checkedFetch(rpcUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  });
+  const reply = await response.json();
+  assert(reply?.jsonrpc === '2.0' && reply.id === 1 && !reply.error && Object.hasOwn(reply, 'result'), `${method} failed on the fixture RPC`);
+  return reply.result;
+}
+
+function checkRelease(bytes) {
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), fixture.releaseSha256, 'served release digest differs from SMOKE_FIXTURE');
+  const release = JSON.parse(bytes);
+  assert.equal(release?.package?.chainId, fixture.chainId, 'release chain ID differs from SMOKE_FIXTURE');
+  const genesis = release?.package?.genesisHash;
+  assert(typeof genesis === 'string' && genesis.toLowerCase() === fixture.genesisHash, 'release genesis differs from SMOKE_FIXTURE');
+}
+
+async function verifyFixture() {
+  checkRelease(Buffer.from(await (await checkedFetch(releaseUrl)).arrayBuffer()));
+  const chain = await rpc('eth_chainId');
+  assert(typeof chain === 'string' && /^0x[0-9a-f]+$/i.test(chain) && BigInt(chain) === BigInt(fixture.chainId), 'RPC chain ID differs from SMOKE_FIXTURE');
+  const genesis = await rpc('eth_getBlockByNumber', ['0x0', false]);
+  assert(typeof genesis?.hash === 'string' && genesis.hash.toLowerCase() === fixture.genesisHash, 'RPC genesis differs from SMOKE_FIXTURE');
+}
+
+async function fundWallet(address) {
+  await verifyFixture();
+  // The hook must check the supplied pins at SMOKE_RPC_URL before signing or sending.
+  let stdout;
+  try {
+    ({ stdout } = await runCommand(fund, [address], { timeout: 120_000, env: {
+      ...process.env,
+      SMOKE_RPC_URL: rpcUrl,
+      SMOKE_CHAIN_ID: String(fixture.chainId),
+      SMOKE_GENESIS_HASH: fixture.genesisHash,
+      SMOKE_RELEASE_SHA256: fixture.releaseSha256,
+    } }));
+  } catch {
+    throw new Error('FUND_WALLET failed or timed out');
+  }
+  const tx = stdout.trim().toLowerCase();
+  assert(hash.test(tx), 'FUND_WALLET stdout must contain only the funding transaction hash');
+  const receipt = await rpc('eth_getTransactionReceipt', [tx]);
+  assert(receipt?.status === '0x1' && receipt.transactionHash?.toLowerCase() === tx
+    && receipt.to?.toLowerCase() === address.toLowerCase(), 'funding receipt must show a successful transfer to the wallet on the fixture RPC');
+  return tx;
+}
+
+async function smoke({ name, browser, userAgent }) {
   const dir = join(output, name);
   await mkdir(dir, { mode: 0o700 });
-  const type = browsers[name];
-  const endpoint = process.env.PLAYWRIGHT_WS;
-  const browser = await (endpoint ? type.connect(endpoint, { timeout: 20_000 }) : type.launch({ timeout: 20_000 }));
-  const result = { browser: name, version: browser.version(), stages: {}, backups: {}, outsideRequests: [], pageErrors: [] };
+  const result = { browser: name, version: browser.version(), userAgent, fixture, stages: {}, backups: {}, outsideRequests: [], pageErrors: [] };
   const log = [];
+  let context;
   let page;
   try {
-    const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1100 }, serviceWorkers: 'block' });
+    context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1100 }, serviceWorkers: 'block' });
     await context.route('**/*', (route) => {
       const target = new URL(route.request().url());
       if (target.origin === base.origin) return route.continue();
@@ -118,13 +190,19 @@ async function smoke(name) {
     wallet.searchParams.set('w', 'a');
 
     await stage('connect', async () => {
-      await page.goto(wallet.href, { waitUntil: 'domcontentloaded' });
+      const [release] = await Promise.all([
+        page.waitForResponse(releaseUrl, { timeout: actionTimeout }),
+        page.waitForResponse((response) => response.url() === rpcUrl && response.request().method() === 'POST' && response.ok(), { timeout: actionTimeout }),
+        page.goto(wallet.href, { waitUntil: 'domcontentloaded' }),
+      ]);
+      assert(release.ok(), `wallet release returned HTTP ${release.status()}`);
+      checkRelease(await release.body());
       result.prefilledPolicy = await connected();
       result.address = await address();
       return result.address;
     });
     await shot('01-connected');
-    await stage('fund', async () => (await runCommand(fund, [result.address], { timeout: 120_000 })).stdout.trim());
+    await stage('fund', () => fundWallet(result.address));
     await row('deposit').locator('input').fill('0.1');
     await step('deposit');
     await step('mint');
@@ -193,18 +271,36 @@ async function smoke(name) {
     await page?.screenshot({ path: join(dir, 'failure.png'), timeout: 5_000 }).catch(() => {});
     throw error;
   } finally {
-    try {
-      await writeFile(join(dir, 'console.log'), log.join('\n') + '\n');
-      await writeFile(join(dir, 'result.json'), JSON.stringify(result, null, 2) + '\n');
-    } finally {
-      await browser.close();
-    }
+    await writeFile(join(dir, 'console.log'), log.join('\n') + '\n');
+    await writeFile(join(dir, 'result.json'), JSON.stringify(result, null, 2) + '\n');
+    await context?.close();
   }
 }
 
-let failed = false;
-for (const name of names) {
-  try { await smoke(name); }
-  catch (error) { console.error(name, error); failed = true; }
+await verifyFixture();
+const playwright = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+const engines = [];
+try {
+  // A launchServer connection can report the requested type even for a different engine.
+  // Verify every selected engine in a blank page before opening any wallet.
+  for (const name of names) {
+    const type = playwright[name];
+    const browser = await (endpoint ? type.connect(endpoint, { timeout: 20_000 }) : type.launch({ timeout: 20_000 }));
+    const engine = { name, browser };
+    engines.push(engine);
+    const page = await browser.newPage();
+    try {
+      engine.userAgent = await page.evaluate(() => navigator.userAgent);
+      assert(browser.browserType().name() === name && engineAgents[name].test(engine.userAgent), `Playwright did not start the requested ${name} engine`);
+    } finally {
+      await page.close();
+    }
+  }
+  await mkdir(output, { mode: 0o700 });
+  for (const engine of engines) {
+    try { await smoke(engine); }
+    catch (error) { console.error(engine.name, error); process.exitCode = 1; }
+  }
+} finally {
+  await Promise.all(engines.map(({ browser }) => browser.close()));
 }
-process.exitCode = failed ? 1 : 0;
