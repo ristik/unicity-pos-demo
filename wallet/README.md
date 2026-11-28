@@ -234,5 +234,32 @@ For a local browser fixture, run `npx tsx test/http-fixture.ts "$RELEASE_DIR"` f
 The browser profile, and with it the tabs' keys and IndexedDB, lives in `PROFILE_DIR` (default: `unicity-demo-e2e-profile` in the OS temp directory). Successive runs therefore continue the same wallets. Delete the directory
 to start with new keys. Set `CHROME` if Chromium is not at the macOS default path, and `CHROME_ARGS` for flags such as `--no-sandbox`. The exit status is 1 if a step failed.
 
-**Funding is manual.** The faucet's hCaptcha rejects localhost. Instead, send tab A some UCT (about 0.2 is plenty for a 0.1 deposit and the gas) from a funded account on the server, signing on the server so the key never leaves it (the package's faucet account, with `cast send` from the tools image).
+**Funding is manual.** The faucet's hCaptcha rejects localhost. Instead, send tab A some UCT (about 0.2 is plenty for a 0.1 deposit and the gas) from the private generation's funder account, signing on the server so the key stays there.
 Transfer verification needs no gas. Fund tab B only if it will make its own EVM return.
+
+## Zero-config smoke in Firefox and Chromium
+
+Use an isolated test generation with synthetic funds and its own release, RPC gateway and aggregator. Keep the faucet signer stopped and use a synthetic CAPTCHA fixture if serving faucet configuration. Build with that generation's trust pin and release SHA-256 as above. Serve the built demo on loopback with the generation's gateway and release files.
+
+Create a `SMOKE_FIXTURE` JSON file from the trusted private-generation pins. It must contain `chainId` as a positive integer, `genesisHash` as the `0x`-prefixed 32-byte EVM block-zero hash, and `releaseSha256` as the 64-character hex digest of `nb2-release.json`. Obtain these pins from the generation setup. The smoke hashes the served release, checks its package chain ID and genesis hash, and checks `eth_chainId` and block zero through `/rpc`. Each browser must load that release and reach that RPC. The smoke repeats the fixture checks before each funding call and exits on a mismatch.
+
+`FUND_WALLET` names a trusted executable that takes the new wallet's EVM address as its only argument. The runner passes the verified RPC URL and pins as `SMOKE_RPC_URL`, `SMOKE_CHAIN_ID`, `SMOKE_GENESIS_HASH` and `SMOKE_RELEASE_SHA256`. The hook must use that RPC URL for the transfer and verify its chain ID and genesis against the supplied values before signing or sending. Fund with the fixture's own test funder and wait for mining. Write only the public `0x`-prefixed transaction hash to stdout. The smoke records that hash and checks for a successful receipt to the wallet on the pinned RPC before starting the deposit.
+
+Each browser starts with a fresh profile, uses the prefilled policy, and finishes a 0.1 UCT deposit, mint, burn, backup download, reload and certified redemption. Both use native Blob downloads. The smoke disables Chromium's native file picker so both exercise the same fallback.
+
+```sh
+npm install --no-save --package-lock=false playwright@1.65.1
+npx playwright install firefox chromium
+SMOKE_FIXTURE=/path/to/private-fixture-pins.json FUND_WALLET=/path/to/private-funder \
+  node e2e/browser-smoke.mjs http://127.0.0.1:4173/demo/ "$HOME/demo-smoke-evidence-$(date +%Y%m%d-%H%M%S)"
+```
+
+For WebSocket mode, start a trusted `playwright run-server` on the same host as the smoke process, using Playwright 1.65.1 on both ends. Use a direct loopback connection so the browser's Blob revocation timestamps and the runner's download timestamps share the host clock.
+
+```sh
+# In a separate terminal on the same host
+npx playwright run-server --host 127.0.0.1 --port 3000
+# Add PLAYWRIGHT_WS=ws://127.0.0.1:3000/ to the smoke command above.
+```
+
+The runner checks the browser type and the user agent of each requested engine before funding either wallet. Set `PLAYWRIGHT_MODULE` to the path or file URL of the version-matched client if installed outside `wallet/`. The evidence directory must be new. Keep it outside the checkout and private because it contains screenshots, console logs, timings, checksums and private backups.
