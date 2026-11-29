@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1136" height="514" viewBox="0 0 1136 514"
+     role="img" aria-labelledby="title description">
+  <title id="title">Validator join and leave</title>
+  <desc id="description">A fresh operator initializes keys, registers in VR and custody, binds the EVM key, then bonds.
+    The elected operator publishes a possession proof. After the certified result, the roots prepare, freeze and commit
+    the handoff, adding the successor UTB entry. The operator verifies the installed epochs and enrolls the authority.
+    To leave, the operator requests retirement and keeps serving through the election and excluding handoff.
+    After closure and evidence retention, the operator stops the validator and later matures and claims the bond.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0 8 4 0 8z" fill="#59636f"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; fill: #262d35; }
+    .box { fill: #f4f5f6; stroke: #d3d9df; }
+    .actor { font-size: 17px; font-weight: 650; text-anchor: middle; }
+    .lifeline { stroke: #c5ccd3; stroke-dasharray: 3 5; }
+    .band { fill: #edf0f2; }
+    .phase { font-size: 17px; font-weight: 700; }
+    .message { fill: none; stroke: #59636f; stroke-width: 1.4; marker-end: url(#arrow); }
+    .label { font-size: 17px; text-anchor: middle; }
+    .local { text-anchor: start; }
+  </style>
+
+  <!-- Participant columns and lifelines -->
+  <g class="lifeline">
+    <path d="M92 49v457 M282 49v457 M472 49v457 M662 49v457 M852 49v457 M1042 49v457"/>
+  </g>
+  <g class="box">
+    <rect x="9" y="3" width="166" height="46" rx="5"/>
+    <rect x="199" y="3" width="166" height="46" rx="5"/>
+    <rect x="389" y="3" width="166" height="46" rx="5"/>
+    <rect x="579" y="3" width="166" height="46" rx="5"/>
+    <rect x="769" y="3" width="166" height="46" rx="5"/>
+    <rect x="959" y="3" width="166" height="46" rx="5"/>
+  </g>
+  <g class="actor">
+    <text x="92" y="32">Operator / CLI</text>
+    <text x="282" y="22">StakeCustody<tspan x="282" dy="18">ElectionPolicy</tspan></text>
+    <text x="472" y="22">ValidatorRegistry<tspan x="472" dy="18">Election output</tspan></text>
+    <text x="662" y="32">Roots</text>
+    <text x="852" y="22">Shard<tspan x="852" dy="18">EVM validators</tspan></text>
+    <text x="1042" y="32">UTB history</text>
+  </g>
+
+  <!-- Join -->
+  <rect class="band" x="9" y="59" width="1116" height="26" rx="4"/>
+  <text class="phase" x="21" y="78">Join a new validator</text>
+  <g class="message">
+    <path d="M92 94h28v16H92"/>
+    <path d="M92 130H472"/>
+    <path d="M92 150H282"/>
+    <path d="M92 170H282"/>
+    <path d="M282 190H472"/>
+    <path d="M92 210H282"/>
+    <path d="M282 230H472"/>
+    <path d="M472 250H662"/>
+    <path d="M662 270H1042"/>
+    <path d="M662 290H852"/>
+    <path d="M92 310H852"/>
+  </g>
+  <g class="label">
+    <text class="local" x="132" y="106">init · create keys</text>
+    <text x="282" y="125">apply · register in VR</text>
+    <text x="187" y="145">Register in custody</text>
+    <text x="187" y="165">Bind EVM key → bond</text>
+    <text x="377" y="185">Reserve elected slate</text>
+    <text x="187" y="205">pos-publish · own proof</text>
+    <text x="377" y="225">Finalize → publish</text>
+    <text x="567" y="245">Certified VR output</text>
+    <text x="852" y="265">Prepare → Freeze → commit H · new UTB entry</text>
+    <text x="757" y="285">Install assignment</text>
+    <text x="472" y="305">Verify local root and shard epochs → enroll authority → validate</text>
+  </g>
+
+  <!-- Leave -->
+  <rect class="band" x="9" y="324" width="1116" height="26" rx="4"/>
+  <text class="phase" x="21" y="343">Leave the validator set</text>
+  <g class="message">
+    <path d="M92 371H282"/>
+    <path d="M282 392H472"/>
+    <path d="M472 413H662"/>
+    <path d="M662 434H1042"/>
+    <path d="M662 455H852"/>
+    <path d="M92 462h28v16H92"/>
+    <path d="M92 503H282"/>
+  </g>
+  <g class="label">
+    <text x="187" y="366">requestRetirement</text>
+    <text x="377" y="387">Next election excludes it</text>
+    <text x="567" y="408">Certified VR output</text>
+    <text x="852" y="429">Prepare → Freeze → commit H · new UTB entry</text>
+    <text x="757" y="450">Acknowledge exclusion</text>
+    <text class="local" x="132" y="474">Stop after closure and evidence retention</text>
+    <text x="187" y="498">mature → claim</text>
+  </g>
+</svg>

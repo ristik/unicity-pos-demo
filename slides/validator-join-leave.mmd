@@ -1,0 +1,30 @@
+%% Maintenance source for the hand-drawn validator-join-leave.svg.
+sequenceDiagram
+    participant CLI as Operator / CLI
+    participant POS as StakeCustody / ElectionPolicy
+    participant VR as ValidatorRegistry / Election output
+    participant ROOT as Roots
+    participant SHARD as Shard (EVM validators)
+    participant UTB as UTB history
+
+    Note over CLI,UTB: Join a new validator
+    CLI->>CLI: init · create keys
+    CLI->>VR: apply · register in VR
+    CLI->>POS: Register in custody
+    CLI->>POS: Bind EVM key → bond
+    POS->>VR: Reserve elected slate
+    CLI->>POS: pos-publish · own proof
+    POS->>VR: Finalize → publish
+    VR->>ROOT: Certified VR output
+    ROOT->>UTB: Prepare → Freeze → commit H · new UTB entry
+    ROOT->>SHARD: Install assignment
+    CLI->>SHARD: Verify local root and shard epochs → enroll authority → validate
+
+    Note over CLI,UTB: Leave the validator set
+    CLI->>POS: requestRetirement
+    POS->>VR: Next election excludes it
+    VR->>ROOT: Certified VR output
+    ROOT->>UTB: Prepare → Freeze → commit H · new UTB entry
+    ROOT->>SHARD: Acknowledge exclusion
+    CLI->>CLI: Stop after closure and evidence retention
+    CLI->>POS: mature → claim
