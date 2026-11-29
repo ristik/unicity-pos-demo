@@ -171,7 +171,7 @@ Forks keep `main` as the upstream-sync branch. UTB v2 is merged upstream (bft-go
 |---|---|
 | **StakeCustody** | identities, roles, bond **lots**, key history, exposures, maturity, claims; the registry's liability holder |
 | **ElectionPolicy** | live index, EVM-key binding, election, candidate J + recovery K, PoPs |
-| **Evidence** | objective double-sign evidence, holds, capped penalties |
+| **Evidence** | root equivocation and post-term seal evidence, holds, capped penalties |
 | **GovernanceParams** | bounded, prospective parameter changes with a timelock (authority: the multisig) |
 | **RewardPool** | separately funded operator rewards (no minting) |
 | **PosElectionAdapter** | maps the PoS election onto the registry's module interface; a lost result invalidates the registry output atomically |
@@ -278,18 +278,43 @@ https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e
 
 ---
 
+<!-- _class: small -->
+
 ## PoS: slashing and parking
 
-**Only one slashing case:** a root key signs two **distinct** votes for the same `(epoch, round)`.
-- The penalty is 1% of exposed principal (lifetime cap 5% per lot), with a 10% reporter bounty. It goes to treasury: slashing transfers, never burns.
-- The offender is always **excluded** from future elections.
-- A slash never edits the active trust base, and progress never depends on removing an offender.
+- **Equivocation.** A root key signs two distinct votes for the same `(epoch, round)`.
+- **Post-term seal (#1297).** An old-committee signer is chargeable for an epoch `e` quorum seal at or after the successor's start round that commits a different root from the authenticated handoff root. H's own commit and late honest repeats of its root are exempt.
+- **Post-term evidence.** Anyone can submit the seal and signatures from more than ⅔ of the old committee's weight, including the charged signer. `Evidence` checks the installed lineage and epoch closure. Each statement and signer can be charged once.
+- **Shared penalty.** Both offences use `Evidence` and exclude the offender from future elections. The genesis default is 1% of exposed principal per offence, with a 5% lifetime cap per lot. The reporter gets 10% of the debit up to 1 UCT. The remainder goes to treasury.
+- **Retirement lock (#1298).** Stake stays locked through reporting and settlement. The UC-time floor is **8 days** in production (7 days W + 12 h reporting + 12 h settlement) and **1 hour** on the resettable testnet.
 
-**Parking** lasts `2 × LIFETIME` and leaves the member's stake and rights intact, with no slash.
-- An elected non-incumbent that misses its handoff proof is parked after expiry (#1303).
-- An incumbent is parked when a quorum of the old committee's root weight certifies its miss (#1319).
+**Parking** lasts `2 × LIFETIME` with stake intact. Missing handoff proofs park elected joiners after expiry (#1303). Parking an incumbent requires the old committee's quorum to certify the miss (#1319).
 
-**Outside the prototype:** delegated stake, downtime slashing, jailing and a forced-inclusion inbox for evidence. EVM-domain evidence always reverts.
+**Outside the prototype.** Delegated stake, downtime or absence slashing, jailing, a forced-inclusion inbox, and EVM-domain evidence.
+
+<!-- Speaker: The post-term charge uses the seal's commit round, including equality at the
+successor start, and a committed root different from the applied Closure's terminal root.
+The verifier checks installed consecutive epochs and the successor's activation binding.
+The signature subset must have distinct members with weight at least floor(2 * totalWeight / 3) + 1.
+Changing the subset or reporter leaves the offence ID unchanged. Both cases use the same holds,
+settlement and historical lot caps. The active trust base governs until the handoff.
+The post-term reporting clock starts when the closed term is anchored on chain. Reports remain admissible
+while either the progress deadline or the UC-time deadline is still open. Maturity also requires
+retirement import, closed exposures, the round gates and settlement of accepted evidence.
+The report window includes time for inclusion. Contract bounds are 1,800–648,000 UC seconds for
+reporting and 1,800–43,200 for settlement. The time floor must cover their sum. The penalty defaults
+are 100 bps, 500 bps lifetime per lot and 1,000 bps bounty, capped at 1 UCT per case.
+EVM-domain evidence submissions revert with EvmEvidenceUndefined.
+
+https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/Evidence.sol#L474-L545
+https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/Evidence.sol#L349-L370
+https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/StakeCustody.sol#L600-L668
+https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/script/VRPosGenesis.s.sol#L238-L248
+https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/script/P85ReportProfile.sol#L4-L23
+https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/PolicyBounds.sol#L20-L49
+https://github.com/ristik/unicity-pos-contracts/blob/9da828205924281a106352b815af219e22d478e3/test/p85/RetirementWindow.t.sol
+https://github.com/ristik/bft-core/blob/0ec2ffcfb7da3c2541c983be050f20e43d2ddaa7/docs/design/d5-accountability-retirement-inbox.md
+https://github.com/ristik/ureth/blob/00c059e80212d05a8a439a8fe7b3ab249158ee39/crates/unicity/execution/README.md#L5-L8 -->
 
 ---
 
@@ -302,11 +327,13 @@ https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e
 | election cadence | 3,600 rounds **and** 1,800 s | 100,000 rounds and 1 week |
 | activation lead | 10 root rounds | 2–1,000 |
 | evidence window / holds | 1,000 / 2,000 rounds | |
-| UC-time floor before exit | 3,600 s | up to 1 week |
+| post-term report window | 1,800 UC seconds | 648,000 UC seconds |
+| settlement margin | 1,800 UC seconds | 43,200 UC seconds |
+| UC-time floor before maturity | 3,600 s (1 h) | 691,200 s (8 days) |
 | governance delay | 2,000 rounds and 3,600 s | |
 | rewards | 1 UCT / 1,000 rounds | pool 10,000 UCT |
 
-Every parameter change goes through `GovernanceParams`: bounded, prospective, timelocked.
+The report window and settlement margin are fixed at deployment. `GovernanceParams` timelocks changes to policy.
 
 ---
 
@@ -530,7 +557,7 @@ The burn side is final at once on both. The hard part is a weak verifier, and he
 
 | Area | Merged or demonstrated | Next | Later |
 |---|---|---|---|
-| **PoS** | public VR/P85 (#1215). Fifth validator joined, exited and reclaimed its bond | — | production economics and audit |
+| **PoS** | public VR/P85 (#1215). Fifth validator joined, exited and reclaimed its bond. Both root offences and the retirement lock merged (#1297/#1298) | — | production economics and audit |
 | **Registry & handoff** | backed recovery slate K (#1221). PoS and PoA recovery proven (#1226) | — | live PoA → PoS switch on one network (VT-17) |
 | **PoA (intermediate)** | PoaElection, multisig, `validator apply/exit/rejoin/rotate` | — | — |
 | **Live config & upgrades** | VR schedules forks (ureth #114, #115). Prague gate closed before activation (#1325) | — | partition retirement (VT-18) |
