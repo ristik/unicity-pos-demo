@@ -212,6 +212,23 @@ One `ubft validator apply` run registers the identity and admits the delegation 
 
 ---
 
+## Validator join and leave: sequence
+
+![w:1136 Validator join and retirement sequence across the operator, custody and policy, registry, roots, EVM shard and UTB history](validator-join-leave.svg)
+
+<!-- Speaker: This is the successful path for a fresh identity. `apply` registers in VR and custody,
+binds through `admitDelegation` and then bonds. Each frozen member submits its own possession
+proof. The selected member completes enrollment and advances its authority using proof from its
+local root after verifying the activated root and shard epochs. A retiree keeps serving until
+the excluding boundary is acknowledged and its exposures close. Stop once surviving providers
+hold the recovery evidence. Custody must import HolderRetirement, and the time, progress and
+evidence gates must clear before `validator claim` can mature and pay the withdrawal.
+Sources: https://github.com/ristik/bft-core/blob/619ba54ae/cli/ubft/cmd/validator_pos.go
+https://github.com/ristik/bft-core/blob/619ba54ae/docs/operations/validator-handbook.md
+https://github.com/ristik/bft-core/blob/619ba54ae/deploy/testnet/README.md -->
+
+---
+
 ## PoS: slashing and parking
 
 **Only one slashing case:** a root key signs two **distinct** votes for the same `(epoch, round)`.
@@ -320,6 +337,58 @@ docker exec unicity-node ubft-validator status
 
 ---
 
+## ERC20 over the native bridge
+
+**Implemented and qualified with private test value. Public testnet use is off by owner decision.**
+
+1. **List.** Anyone can activate a token contract at the pinned factory, which deploys one immutable vault per token per generation. Chain ID, token address and authenticated execution genesis determine the asset, coin and type IDs.
+2. **Lock and mint.** Approve the vault and lock ERC20. A certified receipt proves the vault's measured credit, which is the amount minted into a Unicity token.
+3. **Transfer and split.** Owners sign spends off-chain. Every split preserves the parent's exact amount and asset.
+4. **Burn and pay.** The certified burn fixes the recipient and amount. Any payer can submit the proof. The vault verifies it and pays that recipient in the original ERC20.
+
+Root quorums certify execution and aggregators certify single spends. Exact splits bound payouts by the funded mint. Ordinary and recovered payouts share replay protection, so a burned part can pay at most once.
+
+<!-- Speaker: The factory pins the templates and emits the token/vault/recovery binding. Wallets
+verify the activation and deposit receipts and the deployment domain. Token metadata is for display.
+The vault's liability is credited deposits less successful payouts. Its backing checks depend on
+truthful token balance reporting. The wallet holder authorizes spends and chooses the burn recipient.
+Sources: https://github.com/ristik/unicity-pos-contracts/tree/f22b522/src/nb2/erc20
+https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/docs/nb2-wallet-guide.md -->
+
+---
+
+<!-- _class: small -->
+
+## ERC20 · issuer and wallet integration
+
+- **Token contract.** Activation requires no issuer action or bridge hook. The vault accepts successful transfers that return `true` or no data. A deposit fee is allowed if the net credit meets `minCredit` and the debit stays within the request. Payout taxes fail the exact balance checks. Rebasing is unsupported, and insufficient backing blocks deposits and payouts.
+- **Receipt rule (#1355).** On a generation with the rule enabled, a successful transaction emitting a pinned bridge event must have a canonical receipt of at most **4,083 B**. Extra logs anywhere in the receipt count. Before burn, the wallet requires a release-pinned payout log policy and refuses an oversized sealing payout.
+- **One-operation class.** Private replays tested one lineage operation per recovery Run. #1349 and #1351 measured proof size, gas, backlog and payer funding. The class remains a candidate. The release's `fundingQualified` flag is `false`.
+
+```ts
+const bridge = await NativeBridgeV2.open(erc20Options); // includes the pinned activation
+const { intent } = await bridge.planDeposit(requested, ownerKey, minCredit);
+await bridge.submitDeposit(intent, evmSigner);         // sets the exact allowance and locks
+await bridge.collectDepositProof(intent);
+const token = await bridge.mint(intent);
+const r = await bridge.planReturn(token, recipient, payer, { admission });
+await bridge.burn(r.returnId, owner, admission, recipient);
+```
+
+<!-- Speaker: The issuer can activate a token but any user can do so too. Upgrades or blocklists
+can make a token unpayable after activation. One-operation means one certified lineage operation
+per recovery Run, not one EVM transaction for the whole return. #1349/#1351 measured specific
+private shapes and windows. They did not approve a public funding envelope. The receipt rule is
+merged in ureth and enabled by a generation's execution profile.
+Sources: https://github.com/ristik/unicity-pos-contracts/blob/f22b522/src/nb2/erc20/ERC20BridgeVault.sol
+https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/packages/native-bridge-plugin/src/nb2/bridge.ts
+https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/protocol/release-erc20-calibration.json
+https://github.com/ristik/bft-core/issues/1349
+https://github.com/ristik/bft-core/pull/1351
+https://github.com/ristik/ureth/pull/125 -->
+
+---
+
 <!-- _class: small -->
 
 ## Wallet developer manual (summary)
@@ -417,7 +486,7 @@ The burn side is final at once on both. The hard part is a weak verifier, and he
 | **PoA (intermediate)** | PoaElection, multisig, `validator apply/exit/rejoin/rotate` | — | — |
 | **Live config & upgrades** | VR schedules forks (ureth #114, #115). Prague gate closed before activation (#1325) | — | partition retirement (VT-18) |
 | **Operator tooling** | verified seed. Signing authority checks its staking pin against its own execution client (#1222) | — | recoverable key custody |
-| **NB2 v1.1** | the HTTPS release selects the public UCT deployment and serves its moving B1 checkpoint (#1283) | real-value qualification in progress. T7 (#1269) and ERC20 (#1038) drafts in review | UTB-verifiable release binding (#1282), mint format (#1257) |
+| **NB2 v1.1** | public UCT via the HTTPS release and B1 checkpoint (#1283). ERC20 (#1038) qualified with private test value only | real-value qualification. ERC20 disabled on public testnet by owner decision | UTB-verifiable release binding (#1282), mint format (#1257) |
 | **Consensus** | weighted quorum, historical trust, silent-leader and slot fixes (#1210, #1212). #982 closed | — | — |
 
 **Not yet:** independent audit · evidence from more than one server and operator · a decentralized aggregator (central at launch) · migrations (a testnet reset is a new network).
