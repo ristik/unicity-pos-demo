@@ -223,9 +223,58 @@ local root after verifying the activated root and shard epochs. A retiree keeps 
 the excluding boundary is acknowledged and its exposures close. Stop once surviving providers
 hold the recovery evidence. Custody must import HolderRetirement, and the time, progress and
 evidence gates must clear before `validator claim` can mature and pay the withdrawal.
+The first certified block from the successor shard acknowledges the excluding assignment to the roots.
 Sources: https://github.com/ristik/bft-core/blob/619ba54ae/cli/ubft/cmd/validator_pos.go
 https://github.com/ristik/bft-core/blob/619ba54ae/docs/operations/validator-handbook.md
-https://github.com/ristik/bft-core/blob/619ba54ae/deploy/testnet/README.md -->
+https://github.com/ristik/bft-core/blob/619ba54ae/deploy/testnet/README.md
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L521-L535 -->
+
+---
+
+## Epoch change: state graph
+
+![w:1136 Root and EVM shard states for one assignment-changing handoff, with Prepare, Abort, assignment installation and acknowledgement linking the lanes](epoch-change-states.svg)
+
+<span class="plan">Planned: after F+N, an extension of an endorsed attempt must carry Abort.</span>
+
+<!-- Speaker: Follow one handoff that changes the EVM assignment. E and E+1 are relative to each lane.
+
+Prepare binds the last certified EVM parent and pauses certification immediately. The old root quorum
+endorses that parent. Freeze keeps it locked. A Prepare with no Freeze lapses after 24 rounds.
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L344-L388
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L888-L907
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/vr_handoff.go#L792-L827
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/control_records.go#L135-L145
+
+When the old quorum commits an explicit Abort before H, epoch E resumes and can later Prepare a fresh
+attempt. The stored phase is `aborted` until the next attempt. Under the owner-approved expiry design,
+H can be ordered through F+N inclusive, with F the Freeze round. An endorsed extension starting at
+F+N+1 must carry Abort. Finality still requires the old quorum.
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/control_records.go#L264-L298
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/handoff_operator.go#L1252-L1298
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/design/d4-epoch-handoff-state-machine.md#L21-L45
+
+The certificate that finalizes H carries the signed successor UTB entry. At the activation boundary,
+the first successor root block installs the verified assignment and starts control in `idle`.
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/utb_source.go#L82-L106
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L251-L275
+
+The shard installs the verified configuration and transition for ureth. A joiner obtains the verified
+configuration from its paired root, completes enrollment and verifies the activated epoch pair in the
+authority. An incumbent advances its existing scope. Both use a fresh session for successor signing.
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/cli/ubft/cmd/shard_node_q3.go#L162-L218
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/cli/ubft/cmd/shard_node_run.go#L1512-L1538
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/cli/ubft/cmd/signing_authority.go#L581-L632
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/shardnode/authoritysigner.go#L143-L153
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/operations/validator-handbook.md#L554-L591
+
+Certification of the acknowledgement-only child of the frozen parent records the shard's ack at
+the roots. A retiree keeps serving while exclusion is pending. After the acknowledged exclusion,
+wait for closure and make sure surviving providers hold the recovery evidence before stopping.
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/design/h3-evm-assignment.md#L32-L39
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L521-L535
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/design/pos-architecture.md#L120-L122
+https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/operations/validator-handbook.md#L759-L766 -->
 
 ---
 

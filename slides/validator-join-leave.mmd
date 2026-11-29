@@ -25,6 +25,6 @@ sequenceDiagram
     POS->>VR: Next election excludes it
     VR->>ROOT: Certified VR output
     ROOT->>UTB: Prepare → Freeze → commit H · new UTB entry
-    ROOT->>SHARD: Acknowledge exclusion
+    SHARD->>ROOT: Acknowledge exclusion
     CLI->>CLI: Stop after closure and evidence retention
     CLI->>POS: mature → claim
