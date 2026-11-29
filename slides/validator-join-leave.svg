@@ -4,7 +4,7 @@
   <desc id="description">A fresh operator initializes keys, registers in VR and custody, binds the EVM key, then bonds.
     The elected operator publishes a possession proof. After the certified result, the roots prepare, freeze and commit
     the handoff, adding the successor UTB entry. The operator verifies the installed epochs and enrolls the authority.
-    To leave, the operator requests retirement and keeps serving through the election and excluding handoff.
+    To leave, the operator requests retirement and keeps serving while the exclusion is pending. The shard acknowledges exclusion to the roots.
     After closure and evidence retention, the operator stops the validator and later matures and claims the bond.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
@@ -82,7 +82,7 @@
     <path d="M282 392H472"/>
     <path d="M472 413H662"/>
     <path d="M662 434H1042"/>
-    <path d="M662 455H852"/>
+    <path d="M852 455H662"/>
     <path d="M92 462h28v16H92"/>
     <path d="M92 503H282"/>
   </g>

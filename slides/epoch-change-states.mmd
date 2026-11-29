@@ -1,0 +1,44 @@
+%% Maintenance source for the hand-drawn epoch-change-states.svg and its planned expiry caption.
+stateDiagram-v2
+    direction LR
+    state "Root consensus and handoff control" as Root {
+        direction TB
+        state "idle · epoch E" as IdleOld
+        state "prepared" as Prepared
+        state "frozen / endorsed" as Endorsed
+        state "aborted · epoch E resumes" as Aborted
+        state "committed · UTB entry on H finality" as Committed
+        state "idle · successor root installed" as IdleNew
+        state "Acknowledged · roots record assignment ack" as Acknowledged
+
+        IdleOld --> Prepared: Prepare
+        Prepared --> Endorsed: Freeze keeps the shard paused
+        Endorsed --> Aborted: Abort
+        Endorsed --> Committed: Order H
+        Committed --> IdleNew: Activate successor
+        IdleNew --> Acknowledged
+        note right of Endorsed
+            Planned: an endorsed attempt must carry Abort on any extension after F+N.
+        end note
+    }
+    state "EVM shard validator and ureth" as Shard {
+        direction TB
+        state "Running in E · leavers keep serving" as Running
+        state "Certification paused · no new shard rounds certified" as Paused
+        state "Certifying again in E" as Resumed
+        state "Rebound to E+1 · new EVM authority context" as Rebound
+        state "Joining validator · enroll authority, then verify active root and shard epochs" as Enrolled
+        state "First E+1 shard block · certified under new trust" as FirstBlock
+        state "Leaving validator · stop after ack, closure and evidence retention" as Stopped
+
+        Running --> Paused
+        Paused --> Rebound
+        Rebound --> FirstBlock: New signing session
+        Rebound --> Enrolled: Joining
+        Enrolled --> FirstBlock: New signing session
+        FirstBlock --> Stopped: After roots record exclusion ack
+    }
+    Prepared --> Paused: Pause at Prepare
+    Aborted --> Resumed: Resume certification
+    IdleNew --> Rebound: Install assignment
+    FirstBlock --> Acknowledged: Acknowledge assignment
