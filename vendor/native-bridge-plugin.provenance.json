@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "b63e6e1366a293cf3737d76423e91bd5382cb062",
+  "commit": "363df0fff4f7331fcd8d22c67b9dcef2294007bf",
   "branch": "main",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
@@ -16,7 +16,7 @@
     "npm pack --ignore-scripts"
   ],
   "verified": "NB2 v1.1 authenticated UTB tip, canonical child-bound Mint receipts, and durable certification. The SDK and bridge-core tarballs match the demo copies byte for byte.",
-  "notes": "Native bridge plug-ins #107 allows retries for eth_getProof when reading the certified continuation checkpoint.",
+  "notes": "Native bridge plug-ins #108 changes only the reference wallet outside the library package. The browser wallet mirrors its recovery-send throttle fix. The packed library is byte-identical to #107.",
   "toolchain": {
     "node": "24.22.3",
     "npm": "11.21.2",

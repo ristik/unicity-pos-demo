@@ -15,7 +15,7 @@ The target is `https://pos.staging.unicity.network/demo/`, beside `/rpc`, `/aggr
 
 - `@unicitylabs/state-transition-sdk` 4.0.0-utb.c5840ef: the same tarball as `ristik/native-bridge-plugins/vendor/`. The provenance files are next to it.
 - `@unicitylabs/bridge-core` 0.1.0-bridge.2: built from `unicitynetwork/unicity-bridge` `deb2b86c`, the same tarball as in native-bridge-plugins.
-- `@unicitylabs/native-bridge-plugin` 0.1.0 was built at `b63e6e1366a2`. This is the regen8 plug-in pin and includes retries for `eth_getProof` reads of certified continuation checkpoints. The paired deployment uses the imported-tip NB2 semantic profile. [Plug-ins #107](https://github.com/ristik/native-bridge-plugins/pull/107) · [Build provenance](vendor/native-bridge-plugin.provenance.json)
+- `@unicitylabs/native-bridge-plugin` 0.1.0 is pinned to regen8's `363df0fff4f7`. The library retries `eth_getProof` reads of certified continuation checkpoints. The browser wallet keeps a rate-limited recovery send pending so it can reconcile the same signed packet on the next invocation. The paired deployment uses the imported-tip NB2 semantic profile. [Plug-ins #108](https://github.com/ristik/native-bridge-plugins/pull/108) · [Build provenance](vendor/native-bridge-plugin.provenance.json)
 
 ## Build
 
