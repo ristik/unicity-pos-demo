@@ -235,7 +235,7 @@ https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e
 
 ![w:1136 Root and EVM shard states for one assignment-changing handoff, with Prepare, Abort, assignment installation and acknowledgement linking the lanes](epoch-change-states.svg)
 
-<span class="plan">Planned: after F+N, an extension of an endorsed attempt must carry Abort.</span>
+Since regen8: after F+N (N = 24), an extension of an endorsed attempt must carry Abort. Any leader orders it.
 
 <!-- Speaker: Follow one handoff that changes the EVM assignment. E and E+1 are relative to each lane.
 
@@ -247,9 +247,11 @@ https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e
 https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/control_records.go#L135-L145
 
 When the old quorum commits an explicit Abort before H, epoch E resumes and can later Prepare a fresh
-attempt. The stored phase is `aborted` until the next attempt. Under the owner-approved expiry design,
-H can be ordered through F+N inclusive, with F the Freeze round. An endorsed extension starting at
-F+N+1 must carry Abort. Finality still requires the old quorum.
+attempt. The stored phase is `aborted` until the next attempt. Since bft-core #1398 (live from regen8),
+H can be ordered through F+N inclusive (N = 24), with F the Freeze round. An endorsed extension starting at
+F+N+1 must carry Abort, which any leader builds from the authenticated parent, so a lost Freeze candidate
+cannot stall the handoff. Finality still requires the old quorum.
+https://github.com/ristik/bft-core/pull/1398
 https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/control_records.go#L264-L298
 https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/handoff_operator.go#L1252-L1298
 https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/design/d4-epoch-handoff-state-machine.md#L21-L45
