@@ -42,6 +42,9 @@ let params: Params | null = null;
 let reward: Awaited<ReturnType<typeof readRewardPool>> | null = null;
 let published: Awaited<ReturnType<typeof readPublishedPos>>;
 let deploymentChecked = false;
+let legacyRewardPool: string | undefined;
+let rewardPoolLookupError: string | undefined;
+let nextRewardPoolLookup = 0;
 let committee: Committee | null = null;
 let identities: Identity[] = [];
 let identitiesReady = false;
@@ -459,6 +462,7 @@ function paramsCard(): HTMLElement {
   const lim = P.limits;
   const el = P.election;
   const n = (v: unknown): string => String(v);
+  const rewardError = rewardPoolLookupError ?? errors.get('Reward pool');
   const rows: [string, string, string, string][] = [
     ['bond unit U_bond', uct(P.bondUnit), 'custody.bondUnit()', 'weight x = ⌊principal / U_bond⌋'],
     ['minimum bond B_min', uct(P.minBond), 'custody.minBond()', 'principal below it is never elected'],
@@ -477,9 +481,10 @@ function paramsCard(): HTMLElement {
     ['governance delay', `${P.delayRounds} rounds AND ${P.delaySeconds} s`, 'GovernanceParams.DELAY_*', 'a queued change activates at a later election boundary'],
     ['policy in force', `#${P.policyID}${Number(P.pending.state) ? ` · pending nonce ${n(P.pending.nonce)} (state ${n(P.pending.state)})` : ' · nothing pending'}`, 'currentPolicyID(), pending()', 'prospective only: never rewrites captured terms'],
     ['reward rate', `${uct(P.rewardRate)} per 1,000 progress rounds`, 'currentRewardRate()', 'split by committed weight to operator payees'],
-    ['reward pool', errors.has('Reward pool') ? errors.get('Reward pool')!
+    ['reward pool', rewardError ? rewardError
       : reward ? `${uct(reward.available)} available · ${uct(reward.credits)} credited`
-      : chain.addresses.rewardPool ? 'loading…' : 'not deployed in this generation',
+      : chain.addresses.rewardPool || (published?.readLegacyRewardPool && legacyRewardPool === undefined)
+        ? 'loading…' : 'not deployed in this generation',
     'rewardPool.available(), totalCredits()', 'funded separately, no minting'],
     ['stake book', `free ${uct(P.totals.free)} · encumbered ${uct(P.totals.encumbered)} · draining ${uct(P.totals.draining)}`, 'custody.total*()', 'encumbered: referenced by a committee'],
     ['RejectResult after', `${REJECT_AFTER_ROUNDS} progress rounds`, 'root-side constant (not on chain)', 'an unprepared reserved result is rejected'],
@@ -694,10 +699,23 @@ async function readVrTier(now: number): Promise<void> {
   if (m) Object.assign(vrLogs, logs);
 }
 
+function lookupRewardPool(now: number): void {
+  const read = published?.readLegacyRewardPool;
+  if (!read || legacyRewardPool !== undefined || now < nextRewardPoolLookup) return;
+  // The compatibility request has its own deadline and retry cadence.
+  nextRewardPoolLookup = now + SLOW_MS;
+  void read().then((address) => {
+    legacyRewardPool = address;
+    rewardPoolLookupError = undefined;
+  }, (error: unknown) => {
+    rewardPoolLookupError = error instanceof Error ? error.message : String(error);
+  });
+}
+
 function usePosAddresses(): void {
   const custody = overrides.custody || vr?.custody?.custody || published?.custody || '';
   const election = overrides.election || vr?.custody?.election || published?.election || '';
-  const rewardPool = overrides.rewardPool || published?.rewardPool || '';
+  const rewardPool = overrides.rewardPool || published?.rewardPool || legacyRewardPool || '';
   if (chain.addresses.rewardPool !== rewardPool) {
     reward = null;
     lastReward = 0;
@@ -724,7 +742,10 @@ async function loop(): Promise<void> {
       continue;
     }
     const now = Date.now();
-    if (!deploymentChecked) deploymentChecked = await tier('Deployment', async () => { published = await readPublishedPos(chain); });
+    if (!deploymentChecked) deploymentChecked = await tier('Deployment', async () => {
+      published = await readPublishedPos(chain, { rewardPoolOverride: overrides.rewardPool });
+    });
+    lookupRewardPool(now);
     await tier('Validator registry', () => readVrTier(now));
     usePosAddresses();
     const legacy = !vr || vr.mode === 'pos';

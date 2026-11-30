@@ -39,6 +39,7 @@ export function posAddresses(): Addresses {
 }
 
 type PublishedAddresses = Pick<Addresses, 'custody' | 'election' | 'rewardPool'>;
+type PublishedPos = PublishedAddresses & { readLegacyRewardPool?: () => Promise<string> };
 
 async function publicJson<T>(path: string, request: typeof fetch): Promise<T | undefined> {
   const r = await request(path, { cache: 'no-cache', signal: AbortSignal.timeout(10_000) });
@@ -53,8 +54,22 @@ function publishedAddress(address: unknown, role: string): string {
   return /^0x0{40}$/i.test(address) ? '' : address;
 }
 
-/** The optional demo record supplies RewardPool on releases whose immutable manifest predates the field. */
-export async function readPublishedPos(chain: Pick<Chain, 'raw'>, request = fetch): Promise<PublishedAddresses | undefined> {
+async function readLegacyRewardPool(genesisHash: string, request: typeof fetch): Promise<string> {
+  const record = await publicJson<unknown>('/demo/pos-deployment.json', request);
+  if (record === undefined) return '';
+  if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Invalid published RewardPool record');
+  const { genesis_hash, rewardPool } = record as { genesis_hash?: unknown; rewardPool?: unknown };
+  if (genesis_hash === undefined && rewardPool === undefined) return '';
+  if (typeof genesis_hash !== 'string' || genesis_hash.toLowerCase() !== genesisHash) {
+    throw new Error('The published reward pool belongs to a different execution genesis');
+  }
+  return publishedAddress(rewardPool, 'reward pool');
+}
+
+/** Return the validated manifest addresses before reading the optional demo record on older releases. */
+export async function readPublishedPos(chain: Pick<Chain, 'raw'>, {
+  request = fetch, rewardPoolOverride = '',
+}: { request?: typeof fetch; rewardPoolOverride?: string } = {}): Promise<PublishedPos | undefined> {
   const manifest = await publicJson<{ genesis_hash?: string; pos?: Partial<PublishedAddresses> }>('/release/manifest.json', request);
   if (!manifest?.pos) return;
   const genesis = await chain.raw<{ hash: string } | null>('eth_getBlockByNumber', ['0x0', false]);
@@ -62,17 +77,13 @@ export async function readPublishedPos(chain: Pick<Chain, 'raw'>, request = fetc
     throw new Error('The published PoS deployment belongs to a different execution genesis');
   }
   const { pos } = manifest;
-  let rewardPool = publishedAddress(pos.rewardPool, 'reward pool');
-  if (!rewardPool) {
-    const record = await publicJson<{ genesis_hash?: string; rewardPool?: string }>('/demo/pos-deployment.json', request);
-    if (record?.rewardPool) {
-      if (record.genesis_hash?.toLowerCase() !== genesis.hash.toLowerCase()) {
-        throw new Error('The published reward pool belongs to a different execution genesis');
-      }
-      rewardPool = publishedAddress(record.rewardPool, 'reward pool');
-    }
-  }
-  return { custody: publishedAddress(pos.custody, 'custody'), election: publishedAddress(pos.election, 'election'), rewardPool };
+  const rewardPool = rewardPoolOverride || publishedAddress(pos.rewardPool, 'reward pool');
+  return {
+    custody: publishedAddress(pos.custody, 'custody'),
+    election: publishedAddress(pos.election, 'election'),
+    rewardPool,
+    ...(!rewardPool && { readLegacyRewardPool: () => readLegacyRewardPool(genesis.hash.toLowerCase(), request) }),
+  };
 }
 
 /** Poll cadence: the cheap clock every POLL_MS, everything else when it changed or every SLOW_MS (public gateway: ~5 req/s per IP). */
