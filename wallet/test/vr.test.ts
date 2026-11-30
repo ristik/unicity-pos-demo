@@ -240,12 +240,17 @@ test('the pointer read is the cheap one and gives the same key as the full read'
 
 test('the PoS generation: custody is reached through VR\'s liability holder, and VR ids equal StakingIDs', async () => {
   const { chain, logs } = fixture({ mode: 'pos' });
+  const custodyOverride = '0x0000000000000000000000000000000000000123';
+  const electionOverride = '0x0000000000000000000000000000000000000456';
+  chain.addresses.custody = custodyOverride;
+  chain.addresses.election = electionOverride;
   const m = (await readVr(chain, logs()))!;
   assert.equal(modeOf(m.module), 'pos');
   assert.equal(m.mode, 'pos');
-  assert.equal(chain.addresses.custody, CUSTODY);
-  assert.equal(chain.addresses.election, ELECTION);
+  assert.equal(chain.addresses.custody, custodyOverride);
+  assert.equal(chain.addresses.election, electionOverride);
   assert.equal(m.custody?.heldBy, CUSTODY);
+  assert.equal(m.custody?.election, ELECTION);
   assert.equal(m.custody?.allEqual, true);
   assert.deepEqual(m.custody?.rows.map((r) => [r.id, r.equal]), [[1n, true], [2n, true], [3n, true]]);
   assert.equal(m.poa, undefined);

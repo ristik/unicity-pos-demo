@@ -1,10 +1,10 @@
 /**
- * Where the PoS contracts are. Supply the generation's custody, election and reward pool from its deployment manifest. The VR module also discovers custody and election. The reader,
+ * Where the PoS contracts are. The same-origin release manifest supplies the genesis addresses. The VR module also discovers the active custody and election. The reader,
  * the evidence module and the policy source are read from the election itself. Overrides: build-time VITE_POS_* or the page's query string
  * (`?custody=0x…&election=0x…&rewardPool=0x…`). The trust pin is the wallet's (src/config.ts): there is no `?pin=`.
  */
 import { isAddress } from '../evm.js';
-import type { Addresses } from './chain.js';
+import type { Addresses, Chain } from './chain.js';
 
 const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
 const query = (): URLSearchParams => {
@@ -35,6 +35,54 @@ export function posAddresses(): Addresses {
     reader: '',
     evidence: '',
     governance: '',
+  };
+}
+
+type PublishedAddresses = Pick<Addresses, 'custody' | 'election' | 'rewardPool'>;
+type PublishedPos = PublishedAddresses & { readLegacyRewardPool?: () => Promise<string> };
+
+async function publicJson<T>(path: string, request: typeof fetch): Promise<T | undefined> {
+  const r = await request(path, { cache: 'no-cache', signal: AbortSignal.timeout(10_000) });
+  if (r.status === 404) return;
+  if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+  return await r.json() as T;
+}
+
+function publishedAddress(address: unknown, role: string): string {
+  if (address === undefined || address === null || address === '') return '';
+  if (typeof address !== 'string' || !isAddress(address)) throw new Error(`Invalid ${role} address in the published deployment`);
+  return /^0x0{40}$/i.test(address) ? '' : address;
+}
+
+async function readLegacyRewardPool(genesisHash: string, request: typeof fetch): Promise<string> {
+  const record = await publicJson<unknown>('/demo/pos-deployment.json', request);
+  if (record === undefined) return '';
+  if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Invalid published RewardPool record');
+  const { genesis_hash, rewardPool } = record as { genesis_hash?: unknown; rewardPool?: unknown };
+  if (genesis_hash === undefined && rewardPool === undefined) return '';
+  if (typeof genesis_hash !== 'string' || genesis_hash.toLowerCase() !== genesisHash) {
+    throw new Error('The published reward pool belongs to a different execution genesis');
+  }
+  return publishedAddress(rewardPool, 'reward pool');
+}
+
+/** Return the validated manifest addresses before reading the optional demo record on older releases. */
+export async function readPublishedPos(chain: Pick<Chain, 'raw'>, {
+  request = fetch, rewardPoolOverride = '',
+}: { request?: typeof fetch; rewardPoolOverride?: string } = {}): Promise<PublishedPos | undefined> {
+  const manifest = await publicJson<{ genesis_hash?: string; pos?: Partial<PublishedAddresses> }>('/release/manifest.json', request);
+  if (!manifest?.pos) return;
+  const genesis = await chain.raw<{ hash: string } | null>('eth_getBlockByNumber', ['0x0', false]);
+  if (!genesis || genesis.hash.toLowerCase() !== manifest.genesis_hash?.toLowerCase()) {
+    throw new Error('The published PoS deployment belongs to a different execution genesis');
+  }
+  const { pos } = manifest;
+  const rewardPool = rewardPoolOverride || publishedAddress(pos.rewardPool, 'reward pool');
+  return {
+    custody: publishedAddress(pos.custody, 'custody'),
+    election: publishedAddress(pos.election, 'election'),
+    rewardPool,
+    ...(!rewardPool && { readLegacyRewardPool: () => readLegacyRewardPool(genesis.hash.toLowerCase(), request) }),
   };
 }
 

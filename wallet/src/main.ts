@@ -339,7 +339,7 @@ const recipientOf = (t: TokenRecord): string => {
 
 const STEPS: StepDef[] = [
   {
-    key: 'deposit', title: 'Deposit', what: 'The wallet derives a deposit secret from its key and a fresh intent number, journals it, backs up the intent high-water mark, and only then sends deposit(firstOwner, rho) with the value to the vault. The vault numbers the deposit (Deposited event).',
+    key: 'deposit', title: 'Deposit', what: 'The wallet uses its key and next deposit number to derive the deposit secret. It saves the updated number before sending deposit(firstOwner, rho) with the value to the vault. The vault assigns its own deposit number in the Deposited event.',
     input: () => h('label', {}, amountInput, ' UCT'),
     note: (t) => (t?.phase === 'planned' ? `Deposit intent ${t.intent} is planned and journaled: Run sends it, or finds the earlier send. It never deposits twice.` : undefined),
     run: async () => {
@@ -561,7 +561,7 @@ async function enableHandoff(): Promise<string> {
 }
 
 /** Verify one received record: the plug-in and the owner check; then it is a held token ('minted'). A failure is kept on the record. */
-async function verifyOne(id: string): Promise<string> {
+async function verifyOne(id: string, automatic = false): Promise<string> {
   const t = need(getToken(id), `no token record ${id}`);
   if (t.phase !== 'received') return `already verified (${t.phase})`;
   fact('from', `tab ${t.from?.toUpperCase()}, ${t.bytes!.length / 2} bytes, stored ${t.receivedAt ? new Date(t.receivedAt).toISOString() : '?'}`);
@@ -569,7 +569,7 @@ async function verifyOne(id: string): Promise<string> {
     const { verified } = await acceptToken(sess().bridge, t.bytes!, me.publicKey);
     const tokenId = hex(verified.tokenId);
     fact('verified', `token ${tokenId}, ${fmtUnits(verified.amount)} UCT, owner = this key, offline`);
-    await patchToken(id, { phase: 'minted', tokenId, amountWei: verified.amount.toString(), verifyError: undefined });
+    await patchToken(id, { phase: 'minted', tokenId, amountWei: verified.amount.toString(), verifiedAutomatically: automatic, verifyError: undefined });
     select(id);
     return `received a verified token from tab ${t.from?.toUpperCase()}`;
   } catch (e) {
@@ -585,7 +585,7 @@ function verifyReceived(): void {
   if (id === undefined) return;
   toVerify.delete(id);
   if (getToken(id)?.phase !== 'received') return verifyReceived();
-  void step('receive', () => verifyOne(id));
+  void step('receive', () => verifyOne(id, true));
 }
 
 // ---- old-epoch / forgery check ---------------------------------------------------------------------------------------------------------------------
@@ -628,14 +628,16 @@ let faucetNet: faucet.Network | null = null;
 
 function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
   const enabled = !busy && !!session && (d.phase === undefined || (!!t && d.phase.includes(t.phase) && (d.when?.(t) ?? true)));
-  const st = status.get(d.key);
+  const st = d.key === 'receive' ? undefined : status.get(d.key);
   const done = !!t && !!DONE[d.key]?.(t);
+  const from = d.key === 'receive' && done ? t?.from : undefined;
   return h('li', { 'data-step': d.key, class: `step ${busy === d.key ? 'running' : st ? (st.ok ? 'ok' : 'err') : done ? 'ok' : ''}` },
     h('div', { class: 'row' },
       h('span', { class: 'dot' }),
       h('strong', {}, d.title),
       d.input?.() ?? '',
-      h('button', { disabled: !enabled, onclick: () => {
+      from ? h('span', { class: 'msg' }, t?.verifiedAutomatically ? 'Done automatically on arrival' : 'Verified',
+        ` · received a verified token from tab ${from.toUpperCase()}`) : h('button', { disabled: !enabled, onclick: () => {
         let saveBackup: SaveReturnBackup | undefined;
         const prepare = d.key === 'burn' ? async () => { saveBackup = await chooseReturnBackup(window as Parameters<typeof chooseReturnBackup>[0]); } : undefined;
         void step(d.key, () => d.run(saveBackup), prepare);
@@ -663,9 +665,9 @@ function identityCard(): HTMLElement {
     h('p', { class: 'warn' }, 'Burner key. Anyone with these words holds this wallet; test value only.'),
     h('p', {}, h('code', { class: 'words' }, toMnemonic(me.secret))),
     h('p', {}, copyable(`0x${hex(me.secret)}`)),
-    h('p', { class: 'warn' }, `Deposit intent high-water mark: ${intentMark ?? '0 (no deposit planned yet)'}. A deposit's secret derives from this key and its intent number, so keep this number with the key: a restored wallet finds its deposits with it, and a lost secret is a lost deposit.`));
+    h('p', { class: 'warn' }, `Next deposit number: ${intentMark ?? '0'}. Keep this number with the exported key to recover your deposits.`));
   const importBox = h('textarea', { rows: '2', placeholder: '24 words, or 0x + 64 hex digits' });
-  const markBox = h('input', { size: '6', inputmode: 'numeric', placeholder: '0', 'aria-label': 'deposit intent mark' });
+  const markBox = h('input', { size: '6', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Next deposit number' });
   return card(`Identity · tab ${PROFILE.toUpperCase()}`,
     h('dl', { class: 'facts' },
       ...(keyDurable ? [
@@ -674,7 +676,8 @@ function identityCard(): HTMLElement {
         h('dt', {}, 'owner predicate'), h('dd', {}, copyable(hex(me.predicate)), h('span', { class: 'muted' }, ` ${me.predicate.length} bytes CBOR`)),
       ] : [h('dt', {}, 'key'), h('dd', { class: 'muted' }, 'no durable key yet: this page is not the profile\'s writer, so no address is shown')]),
       h('dt', {}, 'balance'), h('dd', {}, balance === null ? '—' : `${fmtUnits(balance)} UCT`),
-      h('dt', {}, 'deposit intents'), h('dd', {}, intentMark ?? '0', h('span', { class: 'muted' }, ' next to use (backed up before any deposit is sent)')),
+      h('dt', {}, 'Next deposit number'), h('dd', {}, intentMark ?? '0', h('span', { class: 'muted' },
+        ' Each deposit’s secret comes from this key and its deposit number. Save the next number with your exported key to recover your deposits.')),
     ),
     h('div', { class: 'row' },
       h('button', { class: 'link', onclick: showBackup }, 'export key'),
@@ -687,12 +690,12 @@ function identityCard(): HTMLElement {
         location.reload();
         return 'reset';
       }) }, 'reset this profile (older build)') : '',
-      h('details', { class: 'inline' }, h('summary', {}, 'import key'), importBox, h('label', {}, 'deposit intent mark ', markBox, h('span', { class: 'muted' }, ' (from the export: finds the deposits of this key)')), h('button', {
+      h('details', { class: 'inline' }, h('summary', {}, 'import key'), importBox, h('label', {}, 'Next deposit number ', markBox, h('span', { class: 'muted' }, ' (from the exported key)')), h('button', {
         onclick: () => void step('import', async () => {
           // one guarded step, like every other: the writer lock and the busy flag are held while the pending work and the balance are read and the key is replaced
           const secret = parseBackup(importBox.value);
           const mark = markBox.value.trim();
-          if (mark && !/^\d{1,9}$/.test(mark)) throw new Error('the intent mark is the number shown next to the exported key');
+          if (mark && !/^\d{1,9}$/.test(mark)) throw new Error('Enter the next deposit number shown with the exported key');
           // Import only into an EMPTY profile that has announced nothing: nothing of value can be stranded, and no sender can hold an announcement of the key being retired.
           // Otherwise open a new profile (?w=...).
           const block = importBlock(await kv.list(''), legacyKeys.length > 0, !!handoff || handoffEver);
@@ -710,7 +713,7 @@ function identityCard(): HTMLElement {
           if (atRisk.length) {
             showBackup();
             const typed = prompt(`The current key still has:\n\n- ${atRisk.join('\n- ')}\n\nReplacing it deletes the only stored copy of its secret. `
-              + `Save the current key and the intent mark first (shown on the page under Identity).\n\nType "${CONFIRM_WORD}" to replace it anyway.`);
+              + `Save the current key and next deposit number first (shown under Identity).\n\nType "${CONFIRM_WORD}" to replace it anyway.`);
             if (!confirmed(typed)) throw new Error('not replaced: the current key is kept');
           }
           // the key and its recovery request (bound to this deployment) are one transaction; value moves stay off until the reload has recovered and reconciled
@@ -812,6 +815,7 @@ async function claimFaucet(): Promise<string> {
 
 function flowCard(): HTMLElement {
   const t = current();
+  const arrival = status.get('arrival');
   const toks = listTokens();
   const picker = toks.length
     ? h('select', { disabled: !!busy, onchange: (e: Event) => { select((e.target as HTMLSelectElement).value); render(); } },
@@ -836,8 +840,8 @@ function flowCard(): HTMLElement {
     }) }, 'Download private return backup') : '',
     status.get('return-backup')?.text ?? '',
     h('ol', { class: 'timeline' }, ...STEPS.map((d) => stepRow(d, t))),
-    status.has('arrival') || status.has('receive') ? h('div', { class: 'row' }, h('strong', {}, 'Received'),
-      ...(['arrival', 'receive'] as const).map((k) => status.get(k)).map((st) => (st ? h('span', { class: st.ok ? 'msg' : 'msg bad' }, st.text) : '')), drawer('receive')) : '');
+    arrival && (!arrival.ok || t?.phase === 'received') ? h('div', { class: 'row' }, h('strong', {}, 'Received'),
+      h('span', { class: arrival.ok ? 'msg' : 'msg bad' }, arrival.text)) : '');
 }
 
 let trustView: HTMLElement = h('p', { class: 'muted' }, 'Not loaded.');

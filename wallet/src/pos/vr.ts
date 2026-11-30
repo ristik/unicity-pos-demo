@@ -386,18 +386,23 @@ export async function readVr(c: Chain, logs: { vr: Log; module: Log; identities:
 export async function readCustodyLink(c: Chain, m: Pick<VrModel, 'module' | 'committee' | 'identities'>, log: Log): Promise<CustodyLink> {
   const custody = m.module.liabilityHolder;
   const holder = o(await c.call('vrHolderAt', [0], log));
+  const previous = c.addresses.custody;
   c.addresses.custody = custody;
-  c.addresses.election = str(await c.call('custodyElection', [], log));
-  const rows: CustodyLink['rows'] = [];
-  for (const mem of m.committee) {
-    const p = o(await c.call('positions', [mem.id], log));
-    const idn = m.identities.find((i) => i.id === mem.id);
-    rows.push({
-      id: mem.id, custodyRootKeyHash: str(p.rootKeyHash), vrRootKeyHash: mem.rootKeyHash, equal: str(p.rootKeyHash).toLowerCase() === mem.rootKeyHash.toLowerCase(),
-      ownerOk: !idn || str(p.owner).toLowerCase() === idn.owner.toLowerCase(),
-    });
+  try {
+    const election = str(await c.call('custodyElection', [], log));
+    const rows: CustodyLink['rows'] = [];
+    for (const mem of m.committee) {
+      const p = o(await c.call('positions', [mem.id], log));
+      const idn = m.identities.find((i) => i.id === mem.id);
+      rows.push({
+        id: mem.id, custodyRootKeyHash: str(p.rootKeyHash), vrRootKeyHash: mem.rootKeyHash, equal: str(p.rootKeyHash).toLowerCase() === mem.rootKeyHash.toLowerCase(),
+        ownerOk: !idn || str(p.owner).toLowerCase() === idn.owner.toLowerCase(),
+      });
+    }
+    return { custody, election, heldBy: str(holder.holder), rows, allEqual: rows.length > 0 && rows.every((r) => r.equal && r.ownerOk) && str(holder.holder).toLowerCase() === custody.toLowerCase() };
+  } finally {
+    c.addresses.custody = previous;
   }
-  return { custody, election: c.addresses.election, heldBy: str(holder.holder), rows, allEqual: rows.length > 0 && rows.every((r) => r.equal && r.ownerOk) && str(holder.holder).toLowerCase() === custody.toLowerCase() };
 }
 
 /** The pointers whose change makes the full read run again at once (the rest is re-read every SLOW_MS). */
