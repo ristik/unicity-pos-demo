@@ -23,7 +23,7 @@ const isSegmentLookup = (method: string, params: unknown[]): boolean =>
 
 const gas: GasModel = { name: 'fixture without ordinary admission', depositGasLimit: () => 1_000_000n, redeemGasLimit: () => null };
 
-test('continuation waits for finalized import, resumes the exact signed bytes and reaches certified Paid', async () => {
+test('continuation waits for finalized import, resumes throttled signed bytes and reaches certified Paid', async () => {
   const { root, cfg, chain, deployment, recovery, aggregator, rpc, release, pins } = await recoveryFixture();
   const factory = new IDBFactory();
   const me = burnerFrom(key('browser holder'));
@@ -80,6 +80,7 @@ test('continuation waits for finalized import, resumes the exact signed bytes an
     return undefined;
   };
   let sent = 0;
+  const offered: string[] = [];
   let preflightData: string | undefined;
   let rejectSegmentLogs = false;
   let hideRawTransaction = false;
@@ -91,7 +92,7 @@ test('continuation waits for finalized import, resumes the exact signed bytes an
       if (hideRawTransaction && method === 'eth_getRawTransactionByBlockHashAndIndex') return null as T;
       // coldCall models mined changes; a finalized eth_call must not advance its cursor.
       if (method === 'eth_call' && typeof params[1] === 'object') {
-        assert.equal((await read()).pending, undefined);
+        assert.equal((await read()).pending?.raw, sent === 0 ? offered[0] : undefined);
         preflightData = (params[0] as { data: string }).data;
         if (preflightData === hx(SELECTOR.redeem)) {
           throw new RpcError(200, 3, 'execution reverted', hx(revertData('StaleEndpoint', 0n, 2n)));
@@ -100,12 +101,16 @@ test('continuation waits for finalized import, resumes the exact signed bytes an
         assert.equal((params[1] as { requireCanonical: boolean }).requireCanonical, true);
         return '0x' as T;
       }
-      const result = await rpc.call<T>(method, params);
       if (method === 'eth_sendRawTransaction') {
-        assert.equal(hx(decodeSignedTx(unhex(String(params[0]))).request.data), preflightData);
+        const raw = String(params[0]);
+        assert.equal(hx(decodeSignedTx(unhex(raw)).request.data), preflightData);
+        offered.push(raw);
+        if (offered.length === 1) throw new RpcError(429, 0, 'rate limit');
+        const result = await rpc.call<T>(method, params);
         if (++sent === 1) throw new Error('browser interrupted after send');
+        return result;
       }
-      return result;
+      return rpc.call<T>(method, params);
     },
   };
   browser = await open(interrupted);
@@ -115,8 +120,18 @@ test('continuation waits for finalized import, resumes the exact signed bytes an
   assert.equal(sent, 0);
   assert.equal((await read()).pending, undefined);
   chain.importedTipEpoch = 1n;
+  const pending = await redeem();
+  assert.equal(offered.length, 1);
+  assert.equal(sent, 0);
+  const raw = offered[0];
+  const { hash } = decodeSignedTx(unhex(raw));
+  assert.deepEqual(pending, { state: 'pending', txHash: hash });
+  assert.equal((await read()).pending.raw, raw);
+  kv = new IdbKv('a', factory);
+  browser = await open(interrupted);
   await assert.rejects(redeem, /browser interrupted after send/);
-  assert.ok((await read()).pending.raw);
+  assert.deepEqual(offered, [raw, raw]);
+  assert.equal((await read()).pending.raw, raw);
   kv = new IdbKv('a', factory);
   browser = await open(interrupted);
   const checkpoint = await redeem();

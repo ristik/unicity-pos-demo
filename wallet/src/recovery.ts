@@ -993,7 +993,11 @@ async function reconcilePendingPacket(w: Wallet, rec: ReturnRecord, release: Rel
       await saveRecovery(w, rec, journal);
     }
     try { await w.bridge.evm.sendRaw(raw); }
-    catch (e) { if (!(e instanceof AmbiguousBroadcast)) throw e; }
+    catch (e) {
+      // Leave the signed packet in IndexedDB for the next receipt-first poll.
+      if (e instanceof RpcError && e.status === 429 && e.code === 0) return { state: 'pending', txHash: hash };
+      if (!(e instanceof AmbiguousBroadcast)) throw e;
+    }
     mined = await outcome();
   }
   const unresolved = async (): Promise<RecoveryResult> => {
