@@ -1,27 +1,27 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "ab816019a96774dceeb3c39e3071fe9519930d23",
+  "commit": "b63e6e1366a293cf3737d76423e91bd5382cb062",
   "branch": "main",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "a70df2972fa7671267b3dfb27d10fb9e04910b100febec3f226e3e8e1db63984",
-  "integrity": "sha512-5YGYKW00eckbqv+amD4TU8wRVH3Wyot1c/9D7TaoQ9DkJZnWm+IwMqtwizukkCLE9/z5kX6jP8G54N38pIrk+A==",
+  "sha256": "78bf00a76f05098472832bf54cac84a363b06d4193bb10727340b5c8d8f8bc59",
+  "integrity": "sha512-I+brmRNVds//dOJ9CStGtdNSOL55T3sLq1mPltZnc5UP+Zolgg/z4V7drfKhDiVivWTkcCtJ+1gkYnxsVTAR8w==",
   "build": [
     "git archive <commit> | tar -x",
-    "npm install --ignore-scripts (repo root, with its vendored SDK and bridge-core tarballs)",
-    "npm run build (in packages/native-bridge-plugin: tsc -p tsconfig.json -> lib/)",
+    "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
+    "npm run build --workspace @unicitylabs/native-bridge-plugin (tsc -p tsconfig.json -> lib/)",
     "package.json: drop the file: dependencies on @unicitylabs/bridge-core and @unicitylabs/state-transition-sdk and declare both as peerDependencies \"*\" (written with JSON.stringify(p, null, 2), no trailing newline), so the wallet's own vendored SDK and bridge-core are used",
     "npm pack --ignore-scripts"
   ],
   "verified": "NB2 v1.1 authenticated UTB tip, canonical child-bound Mint receipts, and durable certification. The SDK and bridge-core tarballs match the demo copies byte for byte.",
-  "notes": "native-bridge-plugins #97 (merged as ab816019): every height-driven loop runs to EvmReader.saneHead(), the highest block the reader serves, so a lying eth_blockNumber costs O(1) log windows; on top of #96 (a88e0d5b), #95 (06e224c7) and #94 (b752c2a1). Ships with the generation whose manifest names this commit.",
+  "notes": "Native bridge plug-ins #107 allows retries for eth_getProof when reading the certified continuation checkpoint.",
   "toolchain": {
     "node": "24.22.3",
     "npm": "11.21.2",
     "zlib": "1.4",
     "note": "npm pack output is gzip-dependent: this toolchain reproduces sha256; node 22 (npm 10.9, zlib 1.3.1) packs the same tar into a different gzip. tarSha256 (the gunzipped tarball) is toolchain-independent."
   },
-  "tarSha256": "d60e0bd292a5eca7f69e50d928cafea755399aa7421a370f0c6626d985904b9a"
+  "tarSha256": "4cd9cd1d837b234f9baf2dc0d4a0fe1151bad90ef5ecbac25523f9da6facd7b8"
 }
