@@ -18,10 +18,10 @@ import { copyable, explain as explainTrace, h, mono } from '../ui.js';
 import { fifthValidator, JoinEvidence } from './join.js';
 import { keccakHex } from './abi.js';
 import { Chain, isZero, show, type CallRecord } from './chain.js';
-import { PARAMS_MS, POLL_MS, posAddresses, SLOW_MS, SPACING_MS, TRUST_MS } from './config.js';
+import { PARAMS_MS, POLL_MS, posAddresses, readPublishedPos, SLOW_MS, SPACING_MS, TRUST_MS } from './config.js';
 import { ASSIGNMENT_STATE, FN, LOT_CATEGORY, REASON, RECORD_KIND, REJECT_AFTER_ROUNDS, RESULT_STATE, type FnName } from './contracts.js';
 import {
-  activeEvmKey, asMembers, clockKey, discover, eligibleMember, ineligibility, rawWeight, readClock, readCommittee, readIdentity, readOpenResult, readParams, readRecord, readResult,
+  activeEvmKey, asMembers, clockKey, discover, eligibleMember, ineligibility, rawWeight, readClock, readCommittee, readIdentity, readOpenResult, readParams, readRecord, readResult, readRewardPool,
   type Clock, type Committee, type Identity, type OpenResult, type Params, type RecordView, type ResultView,
 } from './model.js';
 import { custodyCard, configCard, governanceCard, identitiesCard as vrIdentitiesCard, moduleCard, outputCard, type Deps, type VrLogs } from './vrcards.js';
@@ -32,14 +32,19 @@ installFetchTrace();
 
 // ---- state ------------------------------------------------------------------------------------------------------------------------------------
 const settings = loadSettings();
-const chain = new Chain(abs(settings.rpc), posAddresses(), SPACING_MS);
+const overrides = posAddresses();
+const chain = new Chain(abs(settings.rpc), { ...overrides }, SPACING_MS);
 const joinEvidence = new JoinEvidence(chain);
 const ROLE_NAME: Record<string, string> = { vr: 'ValidatorRegistry (VR)', poa: 'PoaElection', multisig: 'FoundationMultisig', registry: 'SealRegistry', custody: 'StakeCustody', election: 'ElectionPolicy', reader: 'EligibilityReader', evidence: 'Evidence', governance: 'GovernanceParams', rewardPool: 'RewardPool' };
 
 let clock: Clock | null = null;
 let params: Params | null = null;
+let reward: Awaited<ReturnType<typeof readRewardPool>> | null = null;
+let published: Awaited<ReturnType<typeof readPublishedPos>>;
+let deploymentChecked = false;
 let committee: Committee | null = null;
 let identities: Identity[] = [];
+let identitiesReady = false;
 let open: OpenResult | null = null;
 let lastAttempt: ResultView | null = null;
 const records = new Map<bigint, RecordView>();
@@ -52,12 +57,14 @@ let lastVr = 0;
 const vrLogs: VrLogs = { vr: [], module: [], identities: [], governance: [] };
 let trustTrace: Trace | undefined;
 let freshEpoch: bigint | null = null;
-const logs: Record<'clock' | 'committee' | 'election' | 'identities' | 'params' | 'discover', CallRecord[]> = { clock: [], committee: [], election: [], identities: [], params: [], discover: [] };
+const logs: Record<'clock' | 'committee' | 'election' | 'identities' | 'params' | 'rewardPool' | 'discover', CallRecord[]> =
+  { clock: [], committee: [], election: [], identities: [], params: [], rewardPool: [], discover: [] };
 const errors = new Map<string, string>();
 const samples: { at: number; progress: bigint }[] = [];
 let lastSlow = 0;
 let lastTrust = 0;
 let lastParams = 0;
+let lastReward = 0;
 let lastKey = '';
 
 /** what-if overrides of the committee, keyed by StakingID, for the assignment they were made on */
@@ -118,8 +125,7 @@ function drawer(key: string, derive: (Node | string)[], log: CallRecord[], extra
 }
 
 function card(title: string, sub: string, cls: string, ...body: (Node | string)[]): HTMLElement {
-  const err = errors.get(title);
-  return h('section', { class: `card ${cls}` }, h('h2', {}, title, h('span', { class: 'sub' }, sub)), err ? h('p', { class: 'err' }, err) : '', ...body);
+  return h('section', { class: `card ${cls}` }, h('h2', {}, title, h('span', { class: 'sub' }, sub)), ...body);
 }
 
 const vrDeps: Deps = { card, drawer: (key, derive, log) => drawer(key, derive, log), badge, stat, hm, utc };
@@ -360,7 +366,7 @@ function setHypo(id: bigint, patch: Partial<{ include: boolean; weight: bigint }
 
 // ---- 3. identities -----------------------------------------------------------------------------------------------------------------------------
 function identitiesCard(): HTMLElement {
-  if (!params) return card('Identities', 'loading…', '');
+  if (!params || !identitiesReady) return card('Identities', 'loading…', '');
   const inCommittee = new Set(committee?.members.map((m) => m.id) ?? []);
   const inOpen = new Set(open?.frozen.map((f) => f.id) ?? []);
   const rows = identities.map((i) => {
@@ -397,7 +403,7 @@ function identitiesCard(): HTMLElement {
 
 // ---- 4. UTB timeline ---------------------------------------------------------------------------------------------------------------------------
 function utbCard(): HTMLElement {
-  if (!trust) return card('Trust base (UTB) history', PIN && !errors.has('utb') ? 'loading…' : '', 'wide', !PIN ? h('p', { class: 'err' }, NO_PIN) : errors.has('utb') ? h('p', { class: 'err' }, errors.get('utb')!) : '');
+  if (!trust) return card('Trust base (UTB) history', PIN ? 'loading…' : '', 'wide', PIN ? '' : h('p', { class: 'err' }, NO_PIN));
   const es = trust.history.entries;
   const joined = fifthValidator(trust);
   const first = joinEvidence.first;
@@ -471,7 +477,10 @@ function paramsCard(): HTMLElement {
     ['governance delay', `${P.delayRounds} rounds AND ${P.delaySeconds} s`, 'GovernanceParams.DELAY_*', 'a queued change activates at a later election boundary'],
     ['policy in force', `#${P.policyID}${Number(P.pending.state) ? ` · pending nonce ${n(P.pending.nonce)} (state ${n(P.pending.state)})` : ' · nothing pending'}`, 'currentPolicyID(), pending()', 'prospective only: never rewrites captured terms'],
     ['reward rate', `${uct(P.rewardRate)} per 1,000 progress rounds`, 'currentRewardRate()', 'split by committed weight to operator payees'],
-    ['reward pool', `${uct(P.rewardAvailable)} available · ${uct(P.rewardCredits)} credited`, 'rewardPool.available(), totalCredits()', 'funded separately, no minting'],
+    ['reward pool', errors.has('Reward pool') ? errors.get('Reward pool')!
+      : reward ? `${uct(reward.available)} available · ${uct(reward.credits)} credited`
+      : chain.addresses.rewardPool ? 'loading…' : 'not deployed in this generation',
+    'rewardPool.available(), totalCredits()', 'funded separately, no minting'],
     ['stake book', `free ${uct(P.totals.free)} · encumbered ${uct(P.totals.encumbered)} · draining ${uct(P.totals.draining)}`, 'custody.total*()', 'encumbered: referenced by a committee'],
     ['RejectResult after', `${REJECT_AFTER_ROUNDS} progress rounds`, 'root-side constant (not on chain)', 'an unprepared reserved result is rejected'],
   ];
@@ -479,7 +488,7 @@ function paramsCard(): HTMLElement {
     h('div', { class: 'scroll' }, h('table', { class: 'grid' },
       h('thead', {}, h('tr', {}, ...['parameter', 'value', 'call', 'meaning'].map((x) => h('th', {}, x)))),
       h('tbody', {}, ...rows.map(([a, b, c, d]) => h('tr', {}, h('td', {}, a), h('td', {}, h('strong', {}, b)), h('td', {}, h('code', {}, c)), h('td', { class: 'muted' }, d)))))),
-    drawer('params', ['Immutable values are read once and cached; the policy, rate, pool and totals are re-read every few minutes.'], [...logs.discover, ...logs.params]));
+    drawer('params', ['Immutable values are read once and cached; the policy, rate, pool and totals are re-read every few minutes.'], [...logs.discover, ...logs.params, ...logs.rewardPool]));
 }
 
 // ---- header and layout -------------------------------------------------------------------------------------------------------------------------
@@ -515,11 +524,13 @@ root.replaceChildren(slots.header, h('main', { class: 'pos' }, slots.vrNote, slo
 function renderVr(): void {
   const none = h('div');
   if (!vr) {
-    slots.vrNote.replaceChildren(vrChecked ? card('Validator registry', 'not found', 'vr-note', h('p', { class: 'what' }, `There is no validator registry at ${chain.addresses.vr}: this network predates it (or the RPC is another chain). The page shows the P85 view below.`)) : card('Validator registry', 'loading…', 'vr-note'));
+    slots.vrNote.replaceChildren(errors.has('Validator registry') ? readError('Validator registry', 'Validator registry')
+      : vrChecked ? card('Validator registry', 'not found', 'vr-note', h('p', { class: 'what' }, `There is no validator registry at ${chain.addresses.vr}: this network predates it (or the RPC is another chain). The page shows the P85 view below.`))
+        : card('Validator registry', 'loading…', 'vr-note'));
     for (const k of ['vrModule', 'vrOutput', 'vrGov', 'vrConfig', 'vrIdent', 'vrCustody'] as const) slots[k].replaceChildren();
     return;
   }
-  slots.vrNote.replaceChildren(none);
+  slots.vrNote.replaceChildren(errors.has('Validator registry') ? readError('Validator registry', 'Validator registry') : none);
   slots.vrModule.replaceChildren(moduleCard(vr, vrLogs, vrDeps));
   slots.vrOutput.replaceChildren(outputCard(vr, vrLogs, vrDeps));
   slots.vrGov.replaceChildren(governanceCard(vr, vrLogs, vrDeps));
@@ -528,18 +539,30 @@ function renderVr(): void {
   slots.vrCustody.replaceChildren(...[custodyCard(vr, vrLogs, vrDeps)].filter((x): x is HTMLElement => x !== null));
 }
 
+function readError(title: string, ...sources: string[]): HTMLElement {
+  return card(title, 'read failed', '', ...sources.flatMap((source) => {
+    const issue = errors.get(source);
+    return issue ? [h('p', { class: 'err' }, source === title ? issue : `${source}: ${issue}`)] : [];
+  }));
+}
+
+function section(title: string, renderCard: () => HTMLElement, ...sources: string[]): HTMLElement {
+  return sources.some((source) => errors.has(source)) ? readError(title, ...sources) : renderCard();
+}
+
 function render(): void {
   // keep the focused control across a re-render (polls re-render while someone types)
   const active = document.activeElement as HTMLElement | null;
   const k = active?.dataset?.k;
   slots.header.replaceChildren(header());
   renderVr();
+  if (errors.has('Deployment')) slots.vrNote.append(readError('PoS deployment', 'Deployment'));
   const legacy = !vr || vr.mode === 'pos';
-  slots.committee.replaceChildren(...(legacy ? [committeeCard()] : []));
-  slots.election.replaceChildren(...(legacy ? [electionCard()] : []));
-  slots.params.replaceChildren(...(legacy ? [paramsCard()] : []));
-  slots.identities.replaceChildren(...(legacy ? [identitiesCard()] : []));
-  slots.utb.replaceChildren(utbCard());
+  slots.committee.replaceChildren(...(legacy ? [section('Committee now', committeeCard, 'Clock', 'Committee now')] : []));
+  slots.election.replaceChildren(...(legacy ? [section('Election', electionCard, 'Clock', 'Meta-parameters', 'Election')] : []));
+  slots.params.replaceChildren(...(legacy ? [section('Meta-parameters', paramsCard, 'Meta-parameters')] : []));
+  slots.identities.replaceChildren(...(legacy ? [section('Identities', identitiesCard, 'Clock', 'Meta-parameters', 'Identities')] : []));
+  slots.utb.replaceChildren(section('Trust base (UTB) history', utbCard, 'utb'));
   if (k) (root.querySelector(`[data-k="${k}"]`) as HTMLElement | null)?.focus();
   tick();
 }
@@ -561,7 +584,6 @@ async function tier(name: string, f: () => Promise<void>): Promise<boolean> {
     return true;
   } catch (e) {
     errors.set(name, e instanceof Error ? e.message : String(e));
-    console.error(name, e);
     return false;
   }
 }
@@ -574,20 +596,23 @@ async function readClockTier(): Promise<void> {
   while (samples.length > 2 && clock.at - samples[0].at > 180_000) samples.shift();
 }
 
-async function readSlowTier(): Promise<void> {
-  const k = clock!;
-  // the committee
-  let log: CallRecord[] = [];
+async function readCommitteeTier(k: Clock): Promise<void> {
+  const log: CallRecord[] = [];
   committee = await readCommittee(chain, k.lastAck, log);
   logs.committee = log;
-  // identities
-  log = [];
+}
+
+async function readIdentitiesTier(k: Clock): Promise<void> {
+  const log: CallRecord[] = [];
   const ids: Identity[] = [];
   for (let id = 1n; id <= k.nextStakingID; id++) ids.push(await readIdentity(chain, id, log));
   identities = ids;
+  identitiesReady = true;
   logs.identities = log;
-  // election: open and last results, new records
-  log = [...logs.clock];
+}
+
+async function readElectionTier(k: Clock): Promise<void> {
+  const log = [...logs.clock];
   open = isZero(k.openResult) ? null : await readOpenResult(chain, k.openResult, log);
   lastAttempt = isZero(k.lastAttemptResult) ? null : open && open.id === k.lastAttemptResult ? open : await readResult(chain, k.lastAttemptResult, log);
   for (let i = k.recordCount - 1n; i >= 0n && i >= k.recordCount - 6n; i--) if (!records.has(i)) records.set(i, await readRecord(chain, i, log));
@@ -607,6 +632,13 @@ async function readParamsTier(): Promise<void> {
   }
   params = await readParams(chain, log);
   logs.params = log;
+}
+
+async function readRewardTier(): Promise<void> {
+  if (!chain.addresses.rewardPool) return;
+  const log: CallRecord[] = [];
+  reward = await readRewardPool(chain, log);
+  logs.rewardPool = log;
 }
 
 const NO_PIN = 'This build has no trust pin (VITE_TRUST_PIN, wallet/.env.production), so the UTB history is not loaded: the page does not take '
@@ -654,20 +686,34 @@ async function readVrTier(now: number): Promise<void> {
       return;
     }
   } else if (!vr && vrChecked && now - lastVr < SLOW_MS) return;
-  const before = chain.addresses.election;
   const logs: VrLogs = { vr: [], module: [], identities: [], governance: [] };
   const m = await readVr(chain, logs);
   vrChecked = true;
   lastVr = Date.now();
   vr = m;
   if (m) Object.assign(vrLogs, logs);
-  // PoS: custody and the election came from VR's liability holder; the P85 view starts over when they changed
-  if (m?.mode === 'pos' && chain.addresses.election !== before) {
+}
+
+function usePosAddresses(): void {
+  const custody = overrides.custody || vr?.custody?.custody || published?.custody || '';
+  const election = overrides.election || vr?.custody?.election || published?.election || '';
+  const rewardPool = overrides.rewardPool || published?.rewardPool || '';
+  if (chain.addresses.rewardPool !== rewardPool) {
+    reward = null;
+    lastReward = 0;
+    errors.delete('Reward pool');
+  }
+  if (chain.addresses.custody !== custody || chain.addresses.election !== election) {
     chain.addresses.reader = '';
-    params = null;
-    lastParams = 0;
+    clock = params = committee = null;
+    identitiesReady = false;
+    identities = [];
+    open = lastAttempt = null;
+    records.clear();
+    lastParams = lastSlow = 0;
     lastKey = '';
   }
+  Object.assign(chain.addresses, { custody, election, rewardPool });
 }
 
 async function loop(): Promise<void> {
@@ -678,14 +724,22 @@ async function loop(): Promise<void> {
       continue;
     }
     const now = Date.now();
+    if (!deploymentChecked) deploymentChecked = await tier('Deployment', async () => { published = await readPublishedPos(chain); });
     await tier('Validator registry', () => readVrTier(now));
+    usePosAddresses();
     const legacy = !vr || vr.mode === 'pos';
-    if (legacy && (!params || now - lastParams > PARAMS_MS)) if (await tier('Meta-parameters', readParamsTier)) lastParams = now;
-    const okClock = legacy && (await tier('Election', readClockTier));
+    if (legacy && (!params || now - lastParams > PARAMS_MS) && await tier('Meta-parameters', readParamsTier)) lastParams = now;
+    if (legacy && chain.addresses.rewardPool && (!reward || errors.has('Reward pool') || now - lastReward > PARAMS_MS)
+      && await tier('Reward pool', readRewardTier)) lastReward = now;
+    const okClock = legacy && (await tier('Clock', readClockTier));
     if (okClock && clock) {
       const key = clockKey(clock);
       if (key !== lastKey || now - lastSlow > SLOW_MS) {
-        if (await tier('Committee now', readSlowTier)) {
+        const k = clock;
+        const readCommitteeOk = await tier('Committee now', () => readCommitteeTier(k));
+        const readIdentitiesOk = await tier('Identities', () => readIdentitiesTier(k));
+        const readElectionOk = await tier('Election', () => readElectionTier(k));
+        if (readCommitteeOk && readIdentitiesOk && readElectionOk) {
           lastSlow = Date.now();
           lastKey = key;
         }

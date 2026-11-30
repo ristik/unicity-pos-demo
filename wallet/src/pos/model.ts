@@ -293,8 +293,6 @@ export interface Params {
   pending: Record<string, Value>;
   delayRounds: bigint;
   delaySeconds: bigint;
-  rewardAvailable: bigint;
-  rewardCredits: bigint;
   totals: { free: bigint; encumbered: bigint; draining: bigint };
 }
 
@@ -312,9 +310,14 @@ export async function readParams(c: Chain, log: Log): Promise<Params> {
     pending: o(await g('pending')),
     delayRounds: big(await g('DELAY_ROUNDS')),
     delaySeconds: big(await g('DELAY_SECONDS')),
-    rewardAvailable: big(await g('rpAvailable')),
-    rewardCredits: big(await g('rpTotalCredits')),
     totals: { free: big(await g('totalFree')), encumbered: big(await g('totalEncumbered')), draining: big(await g('totalDraining')) },
+  };
+}
+
+export async function readRewardPool(c: Chain, log: Log): Promise<{ available: bigint; credits: bigint }> {
+  return {
+    available: big(await c.call('rpAvailable', [], log)),
+    credits: big(await c.call('rpTotalCredits', [], log)),
   };
 }
 

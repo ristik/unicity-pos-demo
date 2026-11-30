@@ -61,6 +61,7 @@ export interface TokenRecord {
   to?: string;
   toPublicKey?: string;
   receivedAt?: number;
+  verifiedAutomatically?: boolean;
   /** the last verification failure of a received token */
   verifyError?: string;
   pending?: PendingTransfer;

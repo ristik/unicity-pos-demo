@@ -93,8 +93,13 @@ The registry reads are tested against a fixture chain for both modes (`test/vr.t
 The committee arithmetic (`src/pos/rules.ts`: quorum, Quantize, Continuity, Selection) is tested against the contracts' own vector files
 (`test/fixtures/p85/`, contracts 7b510f6b). Polling is sequential, with requests at least 250 ms apart and backoff on refusals. The page reads
 the clock and pointers every 8 s (`?poll=ms`). It reads everything else when a pointer changes or every 30 s, the trust bases every 20 s,
-and the parameters every 5 min. Immutable views are cached. Contract addresses default to the generation's `pos-deployment.json`. They can be
-overridden by `VITE_POS_CUSTODY/ELECTION/REWARD_POOL` or `?custody=&election=&rewardPool=`. The trust pin is the wallet's:
+and the parameters every 5 min. Immutable views are cached. The page reads the genesis PoS addresses from the same-origin
+`/release/manifest.json` and discovers active custody and election through the validator registry when available. The build's
+`VITE_POS_CUSTODY/ELECTION/REWARD_POOL` and the page's `?custody=&election=&rewardPool=` can override those addresses.
+For an existing generation whose public manifest omitted `pos.rewardPool`, publish `/demo/pos-deployment.json` with the same
+`genesis_hash` as the release and the verified `rewardPool` address from the generation's deployment record. When no reward pool
+address is published, the rest of the visualizer works and the reward pool row says it is not deployed in this generation.
+The trust pin is the wallet's:
 `VITE_TRUST_PIN` from the build, or the wallet's Network-settings developer override, which the page labels as such. It is never taken from
 the server or the URL. Without a pin, the UTB card says so and loads nothing. The page keeps its history under its own storage keys
 (`unicity-demo.<profile>.pos.trust.*`), so it never writes the wallet's.
