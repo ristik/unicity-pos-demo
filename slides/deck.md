@@ -440,7 +440,7 @@ https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/docs/nb2-wallet-gui
 ## ERC20 · issuer and wallet integration
 
 - **Token contract.** Activation requires no issuer action or bridge hook. The vault accepts successful transfers that return `true` or no data. A deposit fee is allowed if the net credit meets `minCredit` and the debit stays within the request. Payout taxes fail the exact balance checks. Rebasing is unsupported, and insufficient backing blocks deposits and payouts.
-- **Receipt rule (#1355).** On a generation with the rule enabled, a successful transaction emitting a pinned bridge event must have a canonical receipt of at most **4,083 B**. Extra logs anywhere in the receipt count. Before burn, the wallet requires a release-pinned payout log policy and refuses an oversized sealing payout.
+- **Receipt rule (#1355).** Regen8 enforces a **4,083 B** canonical receipt limit from genesis for transactions that emit a protected bridge event. All logs count. Before burn, the wallet requires a release-pinned payout log policy and refuses an oversized sealing payout. A separate remedy for unrestricted host chains remains open.
 - **One-operation class.** Private replays tested one lineage operation per recovery Run. #1349 and #1351 measured proof size, gas, backlog and payer funding. The class remains a candidate. The release's `fundingQualified` flag is `false`.
 
 ```ts
