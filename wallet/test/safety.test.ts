@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AmbiguousBroadcast } from '@unicitylabs/native-bridge-plugin/nb2';
+import { AmbiguousBroadcast, RpcError } from '@unicitylabs/native-bridge-plugin/nb2';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 
 import { OperationGuard, READ_ONLY_OK, VALUE_STEPS, importBlock, refusal } from '../src/guard.js';
@@ -128,6 +128,33 @@ test('#5 funding records are keyed by deployment and signer', () => {
   const k = (d: string, p: string): string => `fund/pending/${d}.${p}`;
   assert.notEqual(k(D1, key(1).slice(0, 16)), k(D2, key(1).slice(0, 16)));
   assert.notEqual(k(D1, key(1).slice(0, 16)), k(D1, key(2).slice(0, 16)));
+});
+
+test('rate-limited funding keeps the saved transfer and retries it receipt-first', async () => {
+  const rec = { hash: `0x${'cd'.repeat(32)}`, raw: 'beef' };
+  const kv = new IdbKv('funding', new IDBFactory());
+  await kv.put('fund/pending', JSON.stringify(rec));
+  const clear = () => kv.delete('fund/pending');
+  let sent = 0;
+  let reads = 0;
+  const evm = {
+    receipt: async (hash: Uint8Array) => {
+      assert.equal(`0x${hex(hash)}`, rec.hash);
+      reads++;
+      return sent === 2 ? { status: '0x1' } : null;
+    },
+    sendRaw: async (raw: Uint8Array) => {
+      assert.equal(hex(raw), rec.raw);
+      assert.equal(reads, sent + 1, 'the receipt is checked before each offer');
+      if (++sent === 1) throw new RpcError(429, 0, 'rate limit');
+    },
+  };
+  await assert.rejects(driveFunding(evm, rec, clear), { reason: 'Unconfirmed', message: /retry funding/ });
+  assert.equal(await kv.get('fund/pending'), JSON.stringify(rec));
+  assert.equal(sent, 1);
+  assert.equal((await driveFunding(evm, JSON.parse((await kv.get('fund/pending'))!), clear)).status, '0x1');
+  assert.equal(sent, 2);
+  assert.equal(await kv.get('fund/pending'), null);
 });
 
 test('#4 funding: the stored transaction survives every ambiguous outcome and is cleared only when its receipt is found', async () => {

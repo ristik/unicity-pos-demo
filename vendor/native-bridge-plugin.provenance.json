@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "363df0fff4f7331fcd8d22c67b9dcef2294007bf",
-  "branch": "main",
+  "commit": "30ccc1a89bce168b29ced0a1ec5bd563009c3f3a",
+  "branch": "fix/1407-wallet-send-rate-limit",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "78bf00a76f05098472832bf54cac84a363b06d4193bb10727340b5c8d8f8bc59",
-  "integrity": "sha512-I+brmRNVds//dOJ9CStGtdNSOL55T3sLq1mPltZnc5UP+Zolgg/z4V7drfKhDiVivWTkcCtJ+1gkYnxsVTAR8w==",
+  "sha256": "6b047dc631e20ae7d0d3b553c55f224ade2922e55d15e6cfdc227f99a6a4f970",
+  "integrity": "sha512-Mq5tLdy8PPdrbVe/fSSc7IXNqQ7jT8nD3ImTTK/+FJq09RtEzA4btVnbhYdC/R6uh0coJpgHsTm778WguhWuVg==",
   "build": [
     "git archive <commit> | tar -x",
     "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
@@ -16,12 +16,12 @@
     "npm pack --ignore-scripts"
   ],
   "verified": "NB2 v1.1 authenticated UTB tip, canonical child-bound Mint receipts, and durable certification. The SDK and bridge-core tarballs match the demo copies byte for byte.",
-  "notes": "Native bridge plug-ins #108 changes only the reference wallet outside the library package. The browser wallet mirrors its recovery-send throttle fix. The packed library is byte-identical to #107.",
+  "notes": "The wallet reconciles rate-limited sends with saved signed bytes. These send-handling changes are compatible with the regen8 imported-tip release pinned by the production build.",
   "toolchain": {
     "node": "24.22.3",
     "npm": "11.21.2",
     "zlib": "1.4",
     "note": "npm pack output is gzip-dependent: this toolchain reproduces sha256; node 22 (npm 10.9, zlib 1.3.1) packs the same tar into a different gzip. tarSha256 (the gunzipped tarball) is toolchain-independent."
   },
-  "tarSha256": "4cd9cd1d837b234f9baf2dc0d4a0fe1151bad90ef5ecbac25523f9da6facd7b8"
+  "tarSha256": "467c164499762e26e46428cd1cb1fe9dbf0d0c87989a9b809abeb45bdd55fcf6"
 }
