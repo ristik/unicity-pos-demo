@@ -399,13 +399,14 @@ export const returnRecord = (s: Session, returnId: string): Promise<ReturnRecord
  * Broadcast the stored, exact funding transaction, once: a mined one (its receipt is present) is never rebroadcast, "nonce too low" with its
  * receipt present is the same thing, an ambiguous 503 or an "already known" leaves the receipt to decide.
  */
-export async function sendFunding(evm: { receipt(h: Uint8Array): Promise<unknown | null>; sendRaw(raw: Uint8Array): Promise<unknown> }, rec: { hash: string; raw: string }): Promise<'already mined' | 'sent' | 'pending: the receipt decides'> {
+export async function sendFunding(evm: { receipt(h: Uint8Array): Promise<unknown | null>; sendRaw(raw: Uint8Array): Promise<unknown> }, rec: { hash: string; raw: string }): Promise<'already mined' | 'sent' | 'pending: the receipt decides' | 'rate limited'> {
   const hash = unhex(rec.hash);
   if ((await evm.receipt(hash)) !== null) return 'already mined';
   try {
     await evm.sendRaw(unhex(rec.raw));
     return 'sent';
   } catch (e) {
+    if (e instanceof RpcError && e.rateLimited) return 'rate limited';
     if (/nonce too low/i.test(String(e)) && (await evm.receipt(hash)) !== null) return 'already mined';
     if (e instanceof AmbiguousBroadcast || /already known|known transaction|already imported|already exists/i.test(String(e))) return 'pending: the receipt decides';
     throw e;
@@ -420,7 +421,9 @@ export async function driveFunding(
   evm: { receipt(h: Uint8Array): Promise<{ status?: string } | null>; sendRaw(raw: Uint8Array): Promise<unknown> }, rec: { hash: string; raw: string },
   clear: () => Promise<void>, note: (m: string) => void = () => undefined, timeoutMs = 180_000,
 ): Promise<{ status?: string }> {
-  note(await sendFunding(evm, rec));
+  const sent = await sendFunding(evm, rec);
+  if (sent === 'rate limited') throw new WalletError('Unconfirmed', 'The gateway rate-limited the gas transfer. Wait and retry funding to reconcile the saved transaction');
+  note(sent);
   const hash = unhex(rec.hash);
   const end = Date.now() + timeoutMs;
   for (;;) {

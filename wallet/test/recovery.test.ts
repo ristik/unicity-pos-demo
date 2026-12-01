@@ -23,7 +23,7 @@ const isSegmentLookup = (method: string, params: unknown[]): boolean =>
 
 const gas: GasModel = { name: 'fixture without ordinary admission', depositGasLimit: () => 1_000_000n, redeemGasLimit: () => null };
 
-test('continuation waits for finalized import, resumes throttled signed bytes and reaches certified Paid', async () => {
+test('continuation waits for finalized import, resumes throttled signed bytes and reaches certified Paid', async (t) => {
   const { root, cfg, chain, deployment, recovery, aggregator, rpc, release, pins } = await recoveryFixture();
   const factory = new IDBFactory();
   const me = burnerFrom(key('browser holder'));
@@ -149,8 +149,33 @@ test('continuation waits for finalized import, resumes throttled signed bytes an
   assert.equal(exported.activePayer, undefined);
   await session.verifyComplete(root.trust, unhex(exported.complete.location.proof), BigInt(exported.complete.seq));
   assert.equal((await nb2.returnRecord(browser, rec.returnId))?.sends[0].hash, hx(ordinary.hash));
-  // Force the real recovery step to ask all readers for the next certified segment.
+
+  // The checkpoint is recorded, but a lagging nonce read asks recovery to resolve its saved lower nonce.
   const evm = browser.bridge.evm;
+  const tx = decodeSignedTx(unhex(raw));
+  const nonceOf = evm.nonce.bind(evm);
+  const receiptOf = evm.receipt.bind(evm);
+  const staleNonce = t.mock.method(evm, 'nonce', (from: Uint8Array, at: Parameters<typeof nonceOf>[1]) => typeof at === 'bigint' && eq(from, tx.from)
+    ? Promise.resolve(tx.request.nonce) : nonceOf(from, at));
+  let receiptVisible = false;
+  const receipt = t.mock.method(evm, 'receipt', (hash: Uint8Array) => !receiptVisible && eq(hash, tx.hash) ? Promise.resolve(null) : receiptOf(hash));
+  const replay = t.mock.method(evm, 'sendRaw', async (bytes: Uint8Array) => {
+    assert.deepEqual(bytes, unhex(raw));
+    assert.ok(receipt.mock.calls.some(({ arguments: [hash] }) => eq(hash, tx.hash)));
+    throw new RpcError(429, 0, 'rate limit');
+  });
+  const saved = await read();
+  assert.deepEqual(await redeem(), { state: 'pending', txHash: tx.hash });
+  assert.equal(replay.mock.callCount(), 1);
+  assert.deepEqual(await read(), saved);
+  receiptVisible = true;
+  assert.deepEqual(await redeem(), { state: 'pending', txHash: tx.hash });
+  assert.equal(replay.mock.callCount(), 1, 'a visible receipt prevents a re-offer despite the stale nonce');
+  replay.mock.restore();
+  receipt.mock.restore();
+  staleNonce.mock.restore();
+
+  // Force the real recovery step to ask all readers for the next certified segment.
   const state = evm.vaultState.bind(evm);
   const fetchBefore = globalThis.fetch;
   const errorBefore = console.error;

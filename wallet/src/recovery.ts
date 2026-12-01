@@ -742,12 +742,13 @@ async function reconcileForPayout(w: Wallet, rec: ReturnRecord, route: 'ordinary
       const result: RouteBlocked = { state: 'route-blocked', route: 'recovery', txHash: lower.hash };
       return { record: rec, result };
     }
-    if (resubmit) {
+    // A lower nonce remains unresolved while the receipt and nonce views disagree.
+    if (resubmit && await w.bridge.evm.receipt(lower.hash) === null) {
       const epoch = journal?.signerEpochs?.[hx(lower.hash)];
       if (epoch === undefined) throw new WalletError('NotPending', 'retry needs the authenticated cut for the prior signed packet');
       await w.bridge.evm.checkReturnImport(w.bridge.cfg, uint(epoch), { ...lower.request, from: lower.from });
       try { await w.bridge.evm.sendRaw(lower.raw); }
-      catch (e) { if (!(e instanceof AmbiguousBroadcast)) throw e; }
+      catch (e) { if (!(e instanceof AmbiguousBroadcast || e instanceof RpcError && e.rateLimited)) throw e; }
     }
     return { record: rec, result: { state: 'pending', txHash: lower.hash } as const };
   }
@@ -995,7 +996,7 @@ async function reconcilePendingPacket(w: Wallet, rec: ReturnRecord, release: Rel
     try { await w.bridge.evm.sendRaw(raw); }
     catch (e) {
       // Leave the signed packet in IndexedDB for the next receipt-first poll.
-      if (e instanceof RpcError && e.status === 429 && e.code === 0) return { state: 'pending', txHash: hash };
+      if (e instanceof RpcError && e.rateLimited) return { state: 'pending', txHash: hash };
       if (!(e instanceof AmbiguousBroadcast)) throw e;
     }
     mined = await outcome();
