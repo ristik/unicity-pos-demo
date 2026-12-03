@@ -256,9 +256,10 @@ export function ordinaryPayout(w: Wallet, rec: ReturnRecord, policy?: PayerPolic
       if (w.release.recovery !== undefined) await checkGraph(w, recoveryRelease(w));
       const limits = await limitsOf(w, policy, w.signer.address, await reservedFees(w, rec, w.signer.address, prior, req.nonce), req.nonce);
       const fee = req.gas * req.maxFeePerGas;
+      if (fee > limits.balance) throw new WalletError('InsufficientFunds', 'ordinary payment exceeds the available payer balance');
       if (req.gas > limits.gas || req.nonce > limits.maxNonce || req.maxFeePerGas > limits.maxFeePerGas ||
         req.maxPriorityFeePerGas > limits.maxPriorityFeePerGas || req.data.length > limits.calldataBytes ||
-        req.data.length + 256 > limits.signedBytes || fee > limits.balance || fee > limits.feeBudget ||
+        req.data.length + 256 > limits.signedBytes || fee > limits.feeBudget ||
         (limits.maxTransactionFee !== undefined && fee > limits.maxTransactionFee)) {
         throw new Nb2Error('CapacityPreflight', 'ordinary payment exceeds the remaining payer limits');
       }
@@ -302,7 +303,8 @@ export function walletAdmission(w: Wallet, policy?: PayerPolicy, saveBackup?: Sa
       const limits = await limitsOf(w, policy, bytes(rec.payer ?? rec.recipient, 20));
       const fee = gas * limits.currentBid;
       const cap = limits.maxTransactionFee ?? limits.feeBudget;
-      if (w.pins.returnReserveSegments < 64n || gas > limits.gas || fee > cap || fee > limits.feeBudget || fee > limits.balance) {
+      if (fee > limits.balance) throw new WalletError('InsufficientFunds', 'ordinary return exceeds the available payer balance');
+      if (w.pins.returnReserveSegments < 64n || gas > limits.gas || fee > cap || fee > limits.feeBudget) {
         throw new Nb2Error('CapacityPreflight', 'ordinary return exceeds the payer or reserve limits');
       }
     },
@@ -870,9 +872,10 @@ export async function recoverStep(w: Wallet, rec: ReturnRecord, policy: PayerPol
     }
     const pendingNonce = await w.bridge.evm.nonce(w.signer.address);
     const nonce = replacing ?? pendingNonce;
-    if (quote === null || nonce > limits.maxNonce || quote.fee > limits.feeBudget || quote.fee > limits.balance) {
+    if (quote === null || nonce > limits.maxNonce || quote.fee > limits.feeBudget) {
       throw new Nb2Error('CapacityPreflight', 'packet exceeds the remaining payer limits');
     }
+    if (quote.fee > limits.balance) throw new WalletError('InsufficientFunds', 'packet exceeds the available payer balance');
     if (expired && pendingNonce > nonce &&
         (limits.maxFeePerGas < replacementBid(expired.request.maxFeePerGas) ||
          limits.maxPriorityFeePerGas < replacementBid(expired.request.maxPriorityFeePerGas))) {

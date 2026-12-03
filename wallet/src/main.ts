@@ -58,7 +58,8 @@ let ready = false;
 let keyDurable = false;
 const kv = new IdbKv(PROFILE);
 const traces = new Map<string, Trace>();
-const status = new Map<string, { ok: boolean; text: string }>();
+type StepResult = string | { waiting: string; tokenId: string };
+const status = new Map<string, { ok: boolean; text: string; waitingForToken?: string }>();
 const peers = new Map<string, Peer>();
 const dark = matchMedia('(prefers-color-scheme: dark)').matches;
 
@@ -91,8 +92,9 @@ async function backupIntents(i: IntentsRecord): Promise<void> {
 }
 
 /** Run one step: its trace is kept for the drawer, its outcome shown on its row. */
-async function step(key: string, fn: () => Promise<string | void>, prepare?: () => Promise<void>): Promise<void> {
+async function step(key: string, fn: () => Promise<StepResult | void>, prepare?: () => Promise<void>): Promise<void> {
   if (!opGuard.tryEnter(key)) return;
+  const tokenId = currentId;
   busy = key;
   status.delete(key);
   render();
@@ -103,10 +105,20 @@ async function step(key: string, fn: () => Promise<string | void>, prepare?: () 
     await prepare?.();
     if (VALUE_STEPS.has(key)) await nb2.checkInstallation(sess());
     const msg = await fn();
-    status.set(key, { ok: true, text: msg ?? 'done' });
+    if (typeof msg === 'object') {
+      fact('waiting', msg.waiting);
+      status.set(key, { ok: false, text: msg.waiting, waitingForToken: msg.tokenId });
+    } else {
+      status.set(key, { ok: true, text: msg ?? 'done' });
+    }
   } catch (e) {
-    // a missing policy (PolicyRequired) points to the defaults button; a retryable RPC error says to wait and run again
-    status.set(key, reportStepFailure(nb2.stepError(e)));
+    const waiting = key === 'redeem' && tokenId && (session?.pins.sealSpacingBlocks ?? 0) > 0 ? nb2.sealWaitMessage(e) : undefined;
+    if (waiting && tokenId) {
+      fact('waiting', waiting);
+      status.set(key, { ok: false, text: waiting, waitingForToken: tokenId });
+    } else {
+      status.set(key, reportStepFailure(nb2.stepError(e)));
+    }
   } finally {
     end(t);
     traces.set(key, t);
@@ -132,7 +144,7 @@ async function connect(): Promise<string> {
   published = null;
   ready = false;
   try {
-    published = await fetchRelease(settings.release);
+    published = await fetchRelease(settings.release, RELEASE_DIGEST);
     const r = published.release;
     fact('release', `${published.url}: chain ${r.package?.chainId ?? '?'}, ${published.pins.build} vault build, deployment block ${published.pins.deploymentBlock}`);
     // informational only: what the operator publishes is never used as the pin
@@ -248,7 +260,7 @@ interface StepDef {
   input?: () => HTMLElement;
   /** a line under the step about what a Run will do (a pending transaction it resumes) */
   note?: (t: TokenRecord | undefined) => string | undefined;
-  run: (saveBackup?: SaveReturnBackup) => Promise<string>;
+  run: (saveBackup?: SaveReturnBackup) => Promise<StepResult>;
 }
 
 const amountInput = h('input', { value: load('amount') ?? '0.1', size: '8', inputmode: 'decimal', 'aria-label': 'deposit amount in UCT' });
@@ -511,6 +523,9 @@ const STEPS: StepDef[] = [
         const rule = r.lastFailure.error;
         throw new Error(`Mined refusal: ${rule?.rule ?? 'unknown'}${rule?.inner ? ` (${rule.inner.rule})` : ''}`);
       }
+      if (r.state === 'pending' && sess().pins.disposableTestnet) {
+        return { tokenId: t.id, waiting: 'Waiting for the return transaction to be certified. Run Redeem again to check it.' };
+      }
       if (r.state !== 'paid') throw new Error(r.state === 'pending' ? `Payment 0x${hex(r.txHash)} is sent and not certified yet (waiting to be mined or for its block's certificate). Run Redeem again to reconcile it.` : 'The burn is intact. Check the payer policy and retry.');
       await patchToken(t.id, { phase: 'redeemed', returnProgress: undefined, redeemTx: `0x${hex(r.txHash)}` });
       await refreshBalances();
@@ -628,10 +643,13 @@ let faucetNet: faucet.Network | null = null;
 
 function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
   const enabled = !busy && !!session && (d.phase === undefined || (!!t && d.phase.includes(t.phase) && (d.when?.(t) ?? true)));
-  const st = d.key === 'receive' ? undefined : status.get(d.key);
+  const last = d.key === 'receive' ? undefined : status.get(d.key);
+  const st = last?.waitingForToken && (t?.id !== last.waitingForToken || t?.phase !== 'burned') ? undefined : last;
   const done = !!t && !!DONE[d.key]?.(t);
   const from = d.key === 'receive' && done ? t?.from : undefined;
-  return h('li', { 'data-step': d.key, class: `step ${busy === d.key ? 'running' : st ? (st.ok ? 'ok' : 'err') : done ? 'ok' : ''}` },
+  const style = busy === d.key ? 'running' : st?.waitingForToken ? '' : st ? (st.ok ? 'ok' : 'err') : done ? 'ok' : '';
+  const testBurn = d.key === 'burn' && t?.phase === 'minted' && session?.pins.disposableTestnet;
+  return h('li', { 'data-step': d.key, class: `step ${style}` },
     h('div', { class: 'row' },
       h('span', { class: 'dot' }),
       h('strong', {}, d.title),
@@ -642,8 +660,9 @@ function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
         const prepare = d.key === 'burn' ? async () => { saveBackup = await chooseReturnBackup(window as Parameters<typeof chooseReturnBackup>[0]); } : undefined;
         void step(d.key, () => d.run(saveBackup), prepare);
       } }, busy === d.key ? 'running…' : 'Run'),
-      st ? h('span', { class: st.ok ? 'msg' : 'msg bad' }, st.text) : ''),
+      st ? h('span', { class: st.ok || st.waitingForToken ? 'msg' : 'msg bad', role: st.waitingForToken ? 'status' : undefined }, st.text) : ''),
     h('p', { class: 'what' }, d.what),
+    testBurn && h('p', { class: 'warn' }, 'Test value only. Higher fees can delay payout. You may need to add test UCT or wait.'),
     d.note?.(t) ? h('p', { class: 'warn' }, d.note(t)!) : '',
     drawer(d.key));
 }

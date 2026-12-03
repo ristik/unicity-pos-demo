@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { LocalKeySigner, Nb2Error, decodeToken } from '@unicitylabs/native-bridge-plugin/nb2';
+import { keccak_256 } from '@noble/hashes/sha3.js';
+import { LocalKeySigner, Nb2Error, RpcError, SELECTOR, decodeToken } from '@unicitylabs/native-bridge-plugin/nb2';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 
 import { DEFAULTS } from '../src/config.js';
@@ -132,7 +133,26 @@ test('deposit, mint, receive, burn and redeem through a local fixture without or
   assert.equal(backup.pending.burnRequest, signed?.burnRequest);
   assert.equal(backup.pending.recipient, `0x${hex(recipient)}`);
   assert.ok(b.evidenceBytes > 0);
+
+  let sealTooSoon = true;
+  const call = w.chain.call.bind(w.chain);
+  const selector = hex(keccak_256(new TextEncoder().encode('SealTooSoon(uint256)')).subarray(0, 4));
+  t.mock.method(w.chain, 'call', async (method: string, params: unknown[]) => {
+    if (sealTooSoon && method === 'eth_call' && (params[0] as { data: string }).data.startsWith(`0x${hex(SELECTOR.redeem)}`)) {
+      throw new RpcError(200, 3, 'execution reverted', `0x${selector}${'a4'.padStart(64, '0')}`);
+    }
+    return call(method, params);
+  });
+  const afterBurn = w.agg.calls;
+  await assert.rejects(() => nb2.redeem(s, rp.returnId, undefined, 0, 0, kv),
+    (e) => nb2.sealWaitMessage(e)?.startsWith('The vault can pay again from block 164.') === true);
+  const waiting = await nb2.returnRecord(s, id);
+  assert.equal(waiting?.status, 'burned');
+  assert.deepEqual(waiting?.sends, []);
+  assert.equal(waiting?.burnRequest, signed?.burnRequest);
+  sealTooSoon = false;
   const paid = await nb2.redeem(s, rp.returnId, () => undefined, 5, 0, kv);
+  assert.equal(w.agg.calls, afterBurn);
   end(trace);
   assert.equal(paid.state, 'paid');
   const facts = new Map(trace.facts);

@@ -217,10 +217,24 @@ export async function retry<T>(f: () => Promise<T>, note: (reason: string) => vo
   }
 }
 
-/** What a step failure shows: a missing payer policy points to the defaults button, a retryable RPC error says to wait. Anything else is unchanged. */
+const sealTooSoonSelector = hex(keccak_256(new TextEncoder().encode('SealTooSoon(uint256)')).subarray(0, 4));
+
+/** A closing payment can be retried against the same burn when the vault permits the next seal. */
+export function sealWaitMessage(e: unknown): string | undefined {
+  if (!(e instanceof RpcError) || e.code === 0 || typeof e.data !== 'string' || !/^0x[0-9a-f]{72}$/i.test(e.data)) return;
+  if (e.data.slice(2, 10).toLowerCase() !== sealTooSoonSelector) return;
+  const block = BigInt(`0x${e.data.slice(10)}`);
+  return `The vault can pay again from block ${block}. Run Redeem again when the network reaches that block.`;
+}
+
+/** Messages for actionable step failures. */
 export function stepError(e: unknown): unknown {
   if (e instanceof WalletError && e.reason === 'PolicyRequired' || e instanceof Error && e.message.includes('explicit payer limits are required')) {
     return new Error('This return needs a payer policy. Open "Return payer policy" and paste explicit ceilings, or click "reset to testnet defaults" and check them, then run again.');
+  }
+  if (e instanceof WalletError && e.reason === 'InsufficientFunds' ||
+      e instanceof Nb2Error && e.rule === 'CapacityPreflight' && e.detail === 'insufficient free payer balance') {
+    return new Error('Your paying wallet needs more UCT to cover gas. Add UCT or wait for fees to fall, then try again.');
   }
   if (e instanceof RpcError && e.retryable) return new Error('the public RPC is rate-limiting; wait a few seconds and run again');
   return e;
