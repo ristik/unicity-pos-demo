@@ -294,7 +294,15 @@ function ordinaryEnvelope(w: Wallet, policy: PayerPolicy): ReturnAdmission['ordi
   return { encodedBytes: BigInt(Math.min(policy.signedBytes, policy.calldataBytes)), gas: policy.gas, gasFor: ordinaryGas(w) };
 }
 
+export class ReturnGasShortfall extends WalletError {
+  constructor(public readonly required: bigint, public readonly available: bigint) {
+    super('InsufficientFunds');
+  }
+}
+
 export function walletAdmission(w: Wallet, policy?: PayerPolicy, saveBackup?: SaveReturnBackup, replacing?: bigint): ReturnAdmission {
+  const testnet = w.pins.disposableTestnet === true;
+  let ordinaryFee: bigint | undefined;
   return {
     ordinaryEnvelope: policy && ordinaryEnvelope(w, policy),
     checkOrdinary: w.release.recovery === undefined && policy === undefined ? undefined : async (rec, gas) => {
@@ -303,12 +311,21 @@ export function walletAdmission(w: Wallet, policy?: PayerPolicy, saveBackup?: Sa
       const limits = await limitsOf(w, policy, bytes(rec.payer ?? rec.recipient, 20));
       const fee = gas * limits.currentBid;
       const cap = limits.maxTransactionFee ?? limits.feeBudget;
-      if (fee > limits.balance) throw new WalletError('InsufficientFunds', 'ordinary return exceeds the available payer balance');
-      if (w.pins.returnReserveSegments < 64n || gas > limits.gas || fee > cap || fee > limits.feeBudget) {
+      const withinPolicy = w.pins.returnReserveSegments >= 64n && gas <= limits.gas && fee <= cap && fee <= limits.feeBudget;
+      if (fee > limits.balance) {
+        if (testnet && withinPolicy) {
+          ordinaryFee = fee;
+          throw new ReturnGasShortfall(fee, limits.balance);
+        }
+        throw new WalletError('InsufficientFunds', 'ordinary return exceeds the available payer balance');
+      }
+      if (!withinPolicy) {
         throw new Nb2Error('CapacityPreflight', 'ordinary return exceeds the payer or reserve limits');
       }
     },
     recover: w.release.recovery === undefined ? undefined : async (rec) => {
+      const ordinaryRequirement = ordinaryFee;
+      ordinaryFee = undefined;
       if (!policy) throw new WalletError('PolicyRequired', 'explicit payer limits are required');
       const release = recoveryRelease(w);
       await checkGraph(w, release);
@@ -316,9 +333,18 @@ export function walletAdmission(w: Wallet, policy?: PayerPolicy, saveBackup?: Sa
       const limits = await limitsOf(w, policy, payer, await reservedFees(w, rec, payer, undefined, replacing), replacing);
       const a = uint(rec.a);
       const { segment } = await w.bridge.evm.vaultState(w.bridge.cfg.vault);
+      // Quote even if the balance or overall budget is too low. Both real ceilings are checked before returning any admission.
+      const max = (1n << 256n) - 1n;
+      const pricingLimits = testnet ? { ...limits, balance: max, feeBudget: max } : limits;
       const plan = await preflightRecovery(w.pins.gamma, bytes(rec.source), w.trust, buildParams(w.pins.build),
-        release.deployment, release.calibration, limits, { ...release.backlog, signedStart: a, observed: segment < a ? a : segment },
+        release.deployment, release.calibration, pricingLimits, { ...release.backlog, signedStart: a, observed: segment < a ? a : segment },
         rec.sealReceipt ? bytes(rec.sealReceipt) : undefined);
+      if (testnet && plan.totalFee > limits.balance) {
+        const required = ordinaryRequirement !== undefined && ordinaryRequirement > limits.balance && ordinaryRequirement < plan.totalFee
+          ? ordinaryRequirement : plan.totalFee;
+        throw new ReturnGasShortfall(required, limits.balance);
+      }
+      if (plan.totalFee > limits.feeBudget) throw new Nb2Error('CapacityPreflight', 'insufficient recovery fee budget');
       const calls = BigInt(plan.run.length) + plan.advance.calls + 1n;
       if ((replacing ?? await w.bridge.evm.nonce(payer)) + calls - 1n > limits.maxNonce) {
         throw new Nb2Error('CapacityPreflight', 'recovery schedule exceeds the declared nonce horizon');

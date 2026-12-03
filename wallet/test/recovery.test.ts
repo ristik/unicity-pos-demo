@@ -12,7 +12,7 @@ import { IdbKv } from '../src/idb.js';
 import { burnerFrom } from '../src/keys.js';
 import { begin, end, installFetchTrace, reportStepFailure } from '../src/trace.js';
 import * as nb2 from '../src/nb2.js';
-import { encodeReturnBackup } from '../src/recovery.js';
+import { encodeReturnBackup, ReturnGasShortfall } from '../src/recovery.js';
 import { caps, recoveryFixture, selector } from './recovery-world.js';
 import { key } from './world.js';
 
@@ -22,6 +22,46 @@ const isSegmentLookup = (method: string, params: unknown[]): boolean =>
   method === 'eth_getLogs' && (params[0] as { topics?: string[] }).topics?.[0] === hx(TOPIC.SegmentSealed);
 
 const gas: GasModel = { name: 'fixture without ordinary admission', depositGasLimit: () => 1_000_000n, redeemGasLimit: () => null };
+
+test('native test preflight reports the SDK reserve and actual balance before any burn signature', async (t) => {
+  const { root, chain, aggregator, rpc, release, pins } = await recoveryFixture();
+  const me = burnerFrom(key('native test payer without gas'));
+  const journal = new IdbKv('a', new IDBFactory());
+  chain.fund(unhex(me.evmAddress), 10n ** 18n);
+  const session = await nb2.openSession({
+    settings: DEFAULTS, me, trust: root.trust, journal, rpc, aggregator, gas,
+    published: { release, pins: { ...pins, disposableTestnet: true }, bundle: root.bundle, publishedPin: hx(root.pin), pluginCommit: '', url: '' },
+    backup: async () => undefined, refreshTrust: async () => root.trust,
+  });
+  const deposit = await nb2.planDeposit(session, 19n);
+  await nb2.sendDeposit(session, deposit.intent);
+  const { token } = await nb2.mint(session, deposit.intent);
+  const recipient = unhex(me.evmAddress);
+  const plan = () => nb2.planReturn(session, token, recipient, undefined, journal, caps);
+  const funded = await plan();
+  const reserve = BigInt(funded.record.recovery!.totalFee);
+  assert.ok(reserve > 0n);
+
+  const shortfall = (available: bigint) => (error: unknown) => {
+    assert.ok(error instanceof ReturnGasShortfall);
+    assert.equal(error.required, reserve);
+    assert.equal(error.available, available);
+    return true;
+  };
+  const ownerSign = t.mock.method(session.owner, 'signUnlock');
+  const before = aggregator.calls;
+  chain.balances.set(hex(recipient), 0n);
+  await assert.rejects(plan(), shortfall(0n));
+  await assert.rejects(() => nb2.planReturn(session, token, recipient, undefined, journal, { ...caps, feeBudget: 1n }), shortfall(0n));
+  chain.balances.set(hex(recipient), reserve - 1n);
+  await assert.rejects(() => nb2.burn(session, funded.returnId, journal, async () => assert.fail('backup after refusal'), undefined, caps), shortfall(reserve - 1n));
+  assert.equal(ownerSign.mock.callCount(), 0);
+  assert.equal(aggregator.calls, before);
+  assert.equal((await nb2.returnRecord(session, hx(funded.returnId)))!.status, 'planned');
+
+  chain.balances.set(hex(recipient), reserve);
+  await assert.rejects(() => nb2.planReturn(session, token, recipient, undefined, journal, { ...caps, feeBudget: reserve - 1n }), { rule: 'CapacityPreflight' });
+});
 
 test('continuation waits for finalized import, resumes throttled signed bytes and reaches certified Paid', async (t) => {
   const { root, cfg, chain, deployment, recovery, aggregator, rpc, release, pins } = await recoveryFixture();

@@ -24,7 +24,7 @@ import { READ_ONLY_OK, VALUE_STEPS, importBlock, OperationGuard, refusal } from 
 import { burnerFrom, loadExisting, loadOrCreateDurable, parseBackup, replaceKeyDurable, toMnemonic, type Burner } from './keys.js';
 import * as nb2 from './nb2.js';
 import { checkReleaseDigest, checkRevision, fetchRelease, type Published } from './release.js';
-import { PolicyPrefill, defaultPayerPolicy, encodeReturnBackup, prefillPolicy, readPayerPolicy } from './recovery.js';
+import { PolicyPrefill, ReturnGasShortfall, defaultPayerPolicy, encodeReturnBackup, prefillPolicy, readPayerPolicy } from './recovery.js';
 import { chooseReturnBackup, type SaveReturnBackup } from './return-backup.js';
 import { load, loadJson, PROFILE, remove, save, saveJson } from './store.js';
 import { getToken, initTokens, listTokens, patchToken, putToken, putTokens, tokensOpen, type Phase, type TokenRecord } from './tokens.js';
@@ -59,7 +59,7 @@ let keyDurable = false;
 const kv = new IdbKv(PROFILE);
 const traces = new Map<string, Trace>();
 type StepResult = string | { waiting: string; tokenId: string };
-const status = new Map<string, { ok: boolean; text: string; waitingForToken?: string }>();
+const status = new Map<string, { ok: boolean; text: string; waitingForToken?: string; faucetHelp?: boolean }>();
 const peers = new Map<string, Peer>();
 const dark = matchMedia('(prefers-color-scheme: dark)').matches;
 
@@ -116,6 +116,10 @@ async function step(key: string, fn: () => Promise<StepResult | void>, prepare?:
     if (waiting && tokenId) {
       fact('waiting', waiting);
       status.set(key, { ok: false, text: waiting, waitingForToken: tokenId });
+    } else if (e instanceof ReturnGasShortfall) {
+      const text = `You need about ${fmtUnits(e.required)} test UCT for gas to complete this return. You have ${fmtUnits(e.available)}.`;
+      fact('error', `${text} Get test UCT from the faucet, or wait for fees to fall.`);
+      status.set(key, { ok: false, text, faucetHelp: true });
     } else {
       status.set(key, reportStepFailure(nb2.stepError(e)));
     }
@@ -665,7 +669,8 @@ function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
         const prepare = d.key === 'burn' ? async () => { saveBackup = await chooseReturnBackup(window as Parameters<typeof chooseReturnBackup>[0]); } : undefined;
         void step(d.key, () => d.run(saveBackup), prepare);
       } }, busy === d.key ? 'running…' : 'Run'),
-      st ? h('span', { class: st.ok || st.waitingForToken ? 'msg' : 'msg bad', role: st.waitingForToken ? 'status' : undefined }, st.text) : ''),
+      st ? h('span', { class: st.ok || st.waitingForToken ? 'msg' : 'msg bad', role: st.waitingForToken ? 'status' : undefined }, st.text,
+        st.faucetHelp && h('span', {}, ' Get test UCT from the ', h('a', { href: '#wallet-faucet' }, 'faucet'), ', or wait for fees to fall.')) : ''),
     h('p', { class: 'what' }, d.what),
     testBurn && h('p', { class: 'warn' }, 'Test value only. Higher fees can delay payout. You may need to add test UCT or wait.'),
     d.note?.(t) ? h('p', { class: 'warn' }, d.note(t)!) : '',
@@ -805,6 +810,7 @@ const faucetControls = h('div');
 const faucetCard = card('Faucet',
   h('p', { class: 'what' }, 'GET /api/network gives the hCaptcha site key; POST /api/claim with the h-captcha-response header; the faucet answers with its transaction hash, and we poll the receipt.'),
   captchaBox, faucetControls);
+faucetCard.id = 'wallet-faucet';
 function renderFaucet(): void {
   const st = status.get('faucet');
   const load = status.get('faucet-load');
