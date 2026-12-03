@@ -25,18 +25,48 @@ const u = (v: unknown, what: string): string => {
   return String(v);
 };
 
-/** The wallet pins of a release manifest (spec section 4.3), as native-bridge-plugins wallet/core.ts `pinsOf` reads them. */
-export function pinsOf(release: { pins: Record<string, unknown> }): DeploymentPins {
+function digestMatches(actual: string | undefined, expected: string): boolean {
+  return /^[0-9a-f]{64}$/.test(expected) && actual === expected;
+}
+
+/** Funding flags can appear at any depth in the release. */
+function testValueFlags(value: unknown): boolean {
+  return value === null || typeof value !== 'object' || Object.entries(value).every(([key, item]) =>
+    key === 'fundingQualified' || key === 'realValueAuthorized' ? item === false : testValueFlags(item));
+}
+
+function nativeTestEnvelope(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { qualification, status, binding, bounds } = value as Record<string, unknown>;
+  return (qualification === undefined || qualification === 'unqualified') &&
+    (status === undefined || status === 'testnet-provisional') && bounds == null &&
+    (binding == null || typeof binding === 'object' && !Array.isArray(binding) &&
+      (binding as Record<string, unknown>).token == null && (binding as Record<string, unknown>).tokenRuntime == null);
+}
+
+/** Deployment pins, with test admission available only for the exact build-pinned native test release. */
+export function pinsOf(release: Release, manifestSha256?: string, buildSha256 = ''): DeploymentPins {
   if (typeof release.pins !== 'object' || release.pins === null) throw new Error('nb2-release.json has no pins');
   const p = release.pins;
   const build = u(p.build, 'build');
   if (build !== 'test' && build !== 'production') throw new Error(`nb2-release.json: pins.build is ${build}`);
+  const spacing = p.sealSpacingBlocks;
+  if (spacing !== undefined && (typeof spacing !== 'number' || !Number.isSafeInteger(spacing) || spacing < 0)) {
+    throw new Error('nb2-release.json: pins.sealSpacingBlocks must be a nonnegative safe integer');
+  }
+  const disposableTestnet = digestMatches(manifestSha256, buildSha256) &&
+    release.status === 'testnet-provisional' && release.realValueAuthorized === false && testValueFlags(release) &&
+    release.admissionMode === undefined && release.erc20 === undefined && p.erc20 === undefined && release.deployment?.erc20 === undefined &&
+    nativeTestEnvelope(release.feeEnvelope) && nativeTestEnvelope(release.peakWindowEnvelope);
   return {
     gamma: unhex(u(p.gamma, 'gamma')), build, vaultRuntimeCodeHash: unhex(u(p.vaultRuntimeCodeHash, 'vaultRuntimeCodeHash')),
     maxEncodedTxBytes: BigInt(u(p.maxEncodedTxBytes, 'maxEncodedTxBytes')), userGasLimit: BigInt(u(p.userGasLimit, 'userGasLimit')),
     gasReserve: BigInt(u(p.gasReserve, 'gasReserve')), returnReserveSegments: BigInt(u(p.returnReserveSegments, 'returnReserveSegments')),
     deploymentBlock: BigInt(u(p.deploymentBlock, 'deploymentBlock')), stateReadOnly: p.stateReadOnly === true,
     ...(typeof p.nativeGasSchedule === 'string' ? { nativeGasSchedule: p.nativeGasSchedule } : {}),
+    ...(spacing === undefined ? {} : { sealSpacingBlocks: spacing }),
+    ...(disposableTestnet ? { disposableTestnet: true } : {}),
   };
 }
 
@@ -59,16 +89,17 @@ const get = async (url: string): Promise<Response> => {
 };
 
 /** Fetch the manifest, its trust bundle and its published pin. Files named by the manifest are relative to its URL. */
-export async function fetchRelease(url: string): Promise<Published> {
+export async function fetchRelease(url: string, buildSha256?: string): Promise<Published> {
   const base = new URL(url, globalThis.location?.href ?? 'http://localhost/');
   const raw = new Uint8Array(await (await get(base.href)).arrayBuffer());
   const release = JSON.parse(new TextDecoder().decode(raw)) as Release;
-  const pins = pinsOf(release);
+  const digest = hex(sha256(raw));
+  const pins = pinsOf(release, digest, buildSha256);
   const bundleUrl = new URL(release.trust?.bundle ?? 'trust-base.bundle.cbor', base).href;
   const bundle = new Uint8Array(await (await get(bundleUrl)).arrayBuffer());
   const pinFile = await fetch(new URL('trust-base.genesis.entryid', base).href, { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
   const publishedPin = (pinFile.trim() || release.trust?.genesisEntryId || '').replace(/^0x/, '').toLowerCase();
-  return { release, pins, bundle, publishedPin, sha256: hex(sha256(raw)), pluginCommit: release.bridge?.sources?.['native-bridge-plugins'] ?? null, url: base.href };
+  return { release, pins, bundle, publishedPin, sha256: digest, pluginCommit: release.bridge?.sources?.['native-bridge-plugins'] ?? null, url: base.href };
 }
 
 export const pinHex = (b: Uint8Array): string => hex(b);
@@ -81,7 +112,7 @@ export function checkRevision(manifest: string | null, build: string | null, com
 
 /** Pin the manifest before using its deployment and calibration. */
 export function checkReleaseDigest(published: Published, digest: string): void {
-  if (!/^[0-9a-f]{64}$/.test(digest) || published.sha256 !== digest) {
+  if (!digestMatches(published.sha256, digest)) {
     throw new Error('The NB2 release manifest does not match VITE_NB2_RELEASE_SHA256');
   }
 }

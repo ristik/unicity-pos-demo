@@ -67,6 +67,7 @@ function checkRelease(bytes) {
   assert.equal(release?.package?.chainId, fixture.chainId, 'release chain ID differs from SMOKE_FIXTURE');
   const genesis = release?.package?.genesisHash;
   assert(typeof genesis === 'string' && genesis.toLowerCase() === fixture.genesisHash, 'release genesis differs from SMOKE_FIXTURE');
+  return release;
 }
 
 async function verifyRpcIdentity(page) {
@@ -196,6 +197,7 @@ async function smoke({ name, browser, userAgent }) {
     };
     const wallet = new URL(base.href);
     wallet.searchParams.set('w', 'a');
+    let testValueRelease = false;
 
     await stage('connect', async () => {
       const [release] = await Promise.all([
@@ -204,7 +206,8 @@ async function smoke({ name, browser, userAgent }) {
         page.goto(wallet.href, { waitUntil: 'domcontentloaded' }),
       ]);
       assert(release.ok(), `wallet release returned HTTP ${release.status()}`);
-      checkRelease(await release.body());
+      const manifest = checkRelease(await release.body());
+      testValueRelease = manifest.status === 'testnet-provisional' && manifest.realValueAuthorized === false;
       result.prefilledPolicy = await connected();
       result.address = await address();
       return result.address;
@@ -221,6 +224,7 @@ async function smoke({ name, browser, userAgent }) {
     const burnFile = 'burn.private.json';
     let burnBackup;
     await stage('burn', async () => {
+      if (testValueRelease) await row('burn').getByText('Test value only. Higher fees can delay payout. You may need to add test UCT or wait.', { exact: true }).waitFor();
       await verifyRpcIdentity(page);
       const download = page.waitForEvent('download', { timeout: 60_000 });
       const confirmation = page.waitForEvent('dialog', { timeout: 60_000 }).then(async (dialog) => {
@@ -264,8 +268,26 @@ async function smoke({ name, browser, userAgent }) {
       return 'same wallet and burned return restored';
     });
     await verifyRpcIdentity(page);
-    await step('redeem');
-    assert.match(result.stages.redeem.detail, /^paid 0\.1 UCT\b/);
+    await stage('redeem', async () => {
+      const redeem = row('redeem');
+      const until = Date.now() + actionTimeout;
+      while (Date.now() < until) {
+        await redeem.getByRole('button', { name: 'Run', exact: true }).click({ timeout: Math.max(1, until - Date.now()) });
+        const message = redeem.locator('.msg');
+        await message.waitFor({ timeout: Math.max(1, until - Date.now()) });
+        const detail = await message.innerText();
+        if (await message.getAttribute('role') === 'status') {
+          log.push(`redeem ${detail}`);
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          continue;
+        }
+        assert.match(await redeem.getAttribute('class'), /^step ok\b/, `redeem: ${detail}`);
+        if (detail.endsWith('Run to advance.') || detail.endsWith('Run to retry the packet.')) continue;
+        assert.match(detail, /^paid 0\.1 UCT\b/);
+        return detail;
+      }
+      throw new Error('Redeem did not reach certified Paid in time');
+    });
     await shot('04-paid');
     await stage('reloadPaid', async () => {
       await page.reload({ waitUntil: 'domcontentloaded' });

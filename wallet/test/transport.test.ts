@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { keccak_256 } from '@noble/hashes/sha3.js';
 import { Nb2Error, RpcError, WalletError } from '@unicitylabs/native-bridge-plugin/nb2';
-import { stepError, transportRetry } from '../src/nb2.js';
+import { hex } from '../src/hex.js';
+import { sealWaitMessage, stepError, transportRetry } from '../src/nb2.js';
 
 const noSleep = async (): Promise<void> => undefined;
 
@@ -20,6 +22,26 @@ test('a retryable RPC error shows the rate-limit message, others stay as they ar
   assert.equal(stepError(verdict), verdict);
   const other = new Error('boom');
   assert.equal(stepError(other), other);
+});
+
+test('a payer balance refusal tells the user to add UCT or wait for lower fees', () => {
+  const refusal = new WalletError('InsufficientFunds', 'payer balance is below the gas cost');
+  assert.match((stepError(refusal) as Error).message, /Add UCT or wait for fees to fall/);
+  const exceededPolicy = new Nb2Error('CapacityPreflight', 'payer fee cap exceeded');
+  assert.equal(stepError(exceededPolicy), exceededPolicy);
+  const recovery = new Nb2Error('CapacityPreflight', 'insufficient free payer balance');
+  assert.match((stepError(recovery) as Error).message, /Add UCT or wait for fees to fall/);
+});
+
+test('only an exact vault pacing refusal becomes a waiting message', () => {
+  const selector = hex(keccak_256(new TextEncoder().encode('SealTooSoon(uint256)')).subarray(0, 4));
+  const word = 'a4'.padStart(64, '0');
+  const data = `0x${selector}${word}`;
+  assert.match(sealWaitMessage(new RpcError(200, -32000, 'execution reverted', data)) ?? '', /The vault can pay again from block 164\./);
+  for (const other of [`0x${selector}`, `0xffffffff${word}`, `${data}00`, data.slice(0, -1) + 'z']) {
+    assert.equal(sealWaitMessage(new RpcError(200, -32000, 'execution reverted', other)), undefined);
+  }
+  assert.equal(sealWaitMessage(new RpcError(503, 0, 'gateway unavailable', data)), undefined);
 });
 
 test('transportRetry waits out retryable errors, and only those', async () => {
