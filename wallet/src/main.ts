@@ -641,6 +641,11 @@ const captchaBox = h('div', { class: 'captcha' });
 let captcha: { token: () => string; reset: () => void } | null = null;
 let faucetNet: faucet.Network | null = null;
 
+const returnBackupHelp = () => h('p', { class: 'what' },
+  'You can finish a pending return in this browser. Clearing this browser’s data removes the saved return here. '
+  + 'To finish a return on another device, use your saved backup with the command-line wallet. ',
+  h('a', { href: 'https://github.com/ristik/native-bridge-plugins/blob/f153a9914c12d12382bef8de5a6da62908b86a3c/docs/nb2-wallet-guide.md#continuation-v11-and-relayers', target: '_blank', rel: 'noopener noreferrer' }, 'Command-line wallet guide'));
+
 function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
   const enabled = !busy && !!session && (d.phase === undefined || (!!t && d.phase.includes(t.phase) && (d.when?.(t) ?? true)));
   const last = d.key === 'receive' ? undefined : status.get(d.key);
@@ -664,6 +669,7 @@ function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
     h('p', { class: 'what' }, d.what),
     testBurn && h('p', { class: 'warn' }, 'Test value only. Higher fees can delay payout. You may need to add test UCT or wait.'),
     d.note?.(t) ? h('p', { class: 'warn' }, d.note(t)!) : '',
+    d.key === 'redeem' && (t?.phase === 'burned' || t?.burning) ? returnBackupHelp() : '',
     drawer(d.key));
 }
 /** What a finished step left on the token record. */
@@ -858,6 +864,7 @@ function flowCard(): HTMLElement {
       return 'Private return backup download started. Share it only with the chosen payer.';
     }) }, 'Download private return backup') : '',
     status.get('return-backup')?.text ?? '',
+    t?.returnId && (t.eta || t.burning) ? returnBackupHelp() : '',
     h('ol', { class: 'timeline' }, ...STEPS.map((d) => stepRow(d, t))),
     arrival && (!arrival.ok || t?.phase === 'received') ? h('div', { class: 'row' }, h('strong', {}, 'Received'),
       h('span', { class: arrival.ok ? 'msg' : 'msg bad' }, arrival.text)) : '');
