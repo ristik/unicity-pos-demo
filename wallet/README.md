@@ -120,8 +120,11 @@ Endpoints default to same-origin paths. The *Network settings* panel overrides t
 The bridge is opened with the plug-in's installation check: the RPC's chain ID, the vault's `config()` equal to the manifest's pinned Γ, and the vault's runtime code hash
 equal to the pinned one. A refusal (`BadDeployment`) means the manifest and the node are not the same deployment (a reset network, a wrong URL or a stale manifest), and nothing is sent.
 
-Build with the pinned UTB genesis EntryID (`VITE_TRUST_PIN`), authenticated release SHA-256 (`VITE_NB2_RELEASE_SHA256`) and PoS addresses for the paired #1296 generation. The wallet refreshes authenticated UTB history on expiry or a newer signer epoch. Return submissions also require finalized destination import of the epochs they use.
-For local development against regen8, also set `VITE_NB2_RELEASE_PLUGIN=363df0fff4f7331fcd8d22c67b9dcef2294007bf`. The production build already supplies that compatibility pin.
+For public Regen9 (chain ID `1480579750`), set `VITE_TRUST_PIN` to
+`0x0364eddff994f5cd4a7c4cfeac16342bfcfaeb9bbdc75522f6810a506d4ae12d` and
+`VITE_NB2_RELEASE_SHA256` to the Regen9 checksum in the [repository README](../README.md).
+The bundled plug-in matches the published release. The PoS visualizer reads the deployment addresses from the public manifest.
+The wallet refreshes authenticated UTB history on expiry or a newer signer epoch. Return submissions also require finalized destination import of the epochs they use.
 
 Native test admission requires a release that matches `VITE_NB2_RELEASE_SHA256` byte for byte. The release must be `testnet-provisional` with `realValueAuthorized` set to `false`. Any `fundingQualified` flag must be `false`. The wallet's test path also requires native UCT funding and unqualified admission envelopes.
 
