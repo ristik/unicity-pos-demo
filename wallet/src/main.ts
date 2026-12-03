@@ -648,7 +648,8 @@ let faucetNet: faucet.Network | null = null;
 const returnBackupHelp = () => h('p', { class: 'what' },
   'You can finish a pending return in this browser. Clearing this browser’s data removes the saved return here. '
   + 'To finish a return on another device, use your saved backup with the command-line wallet. ',
-  h('a', { href: 'https://github.com/ristik/native-bridge-plugins/blob/f153a9914c12d12382bef8de5a6da62908b86a3c/docs/nb2-wallet-guide.md#continuation-v11-and-relayers', target: '_blank', rel: 'noopener noreferrer' }, 'Command-line wallet guide'));
+  h('a', { href: 'https://github.com/ristik/native-bridge-plugins/blob/cc446b580118567f6786629a357bcf82433cf04a/docs/nb2-wallet-guide.md#restore-a-regen9-browser-backup', target: '_blank', rel: 'noopener noreferrer' }, 'Command-line wallet guide'),
+  RELEASE_DIGEST && h('span', {}, h('br'), 'Release SHA-256 ', copyable(RELEASE_DIGEST, true)));
 
 function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
   const enabled = !busy && !!session && (d.phase === undefined || (!!t && d.phase.includes(t.phase) && (d.when?.(t) ?? true)));

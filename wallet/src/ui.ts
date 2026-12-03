@@ -19,8 +19,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
 
 export const mono = (s: string, full = false): HTMLElement => h('code', { title: s }, full ? s : short(s, 10));
 
-export function copyable(s: string): HTMLElement {
-  return h('span', { class: 'copy' }, mono(s), h('button', { class: 'icon', title: 'copy', onclick: () => void navigator.clipboard?.writeText(s) }, '⧉'));
+export function copyable(s: string, full = false): HTMLElement {
+  return h('span', { class: 'copy' }, mono(s, full), h('button', { class: 'icon', title: 'copy', onclick: () => void navigator.clipboard?.writeText(s) }, '⧉'));
 }
 
 const kb = (n: number): string => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KiB`);
