@@ -17,6 +17,7 @@ const manifest = {
   },
 } satisfies Release;
 const sha = (raw: string) => createHash('sha256').update(raw).digest('hex');
+const admissionEnvelope = { schema: 'unicity-nb2-admission-v2', qualification: 'unqualified', bounds: null, binding };
 
 test('only the exact build-pinned release bytes enable native test admission', async (t) => {
   const raw = JSON.stringify(manifest, null, 2) + '\n';
@@ -29,6 +30,31 @@ test('only the exact build-pinned release bytes enable native test admission', a
   assert.equal((await fetchRelease(url, sha(raw.trim()))).pins.disposableTestnet, undefined);
   assert.equal((await fetchRelease(url)).pins.disposableTestnet, undefined);
 });
+
+test('a pinned native unqualified v2 envelope enables test admission', () => {
+  const { feeEnvelope, peakWindowEnvelope, ...legacyRelease } = manifest;
+  const release = { ...legacyRelease, admissionEnvelope };
+  const digest = sha(JSON.stringify(release));
+  assert.equal(pinsOf(release, digest, digest).disposableTestnet, true);
+  assert.equal(pinsOf(release, digest).disposableTestnet, undefined);
+});
+
+for (const [condition, envelope] of Object.entries({
+  'qualified v2': { ...admissionEnvelope, qualification: 'qualified', bounds: { assetClass: 'native-eoa' } },
+  'unknown schema': { ...admissionEnvelope, schema: 'unicity-nb2-admission-v3' },
+  'unknown field': { ...admissionEnvelope, status: 'testnet-provisional' },
+  'unqualified v2 with bounds': { ...admissionEnvelope, bounds: {} },
+  'ERC20 binding': { ...admissionEnvelope, binding: { ...binding, token: '0x' + '55'.repeat(20) } },
+  'incomplete binding': { ...admissionEnvelope, binding: { token: null } },
+  'empty object': {},
+  'null envelope': null,
+})) {
+  test(`the parser refuses a pinned release with ${condition}`, () => {
+    const release = { ...manifest, admissionEnvelope: envelope };
+    const digest = sha(JSON.stringify(release));
+    assert.throws(() => pinsOf(release, digest, digest), /unsupported admission envelope/);
+  });
+}
 
 const refusals: [string, Partial<Release>][] = [
   ['nonprovisional status', { status: 'production' }],
