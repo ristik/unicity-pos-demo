@@ -45,8 +45,20 @@ function nativeTestEnvelope(value: unknown): boolean {
       (binding as Record<string, unknown>).token == null && (binding as Record<string, unknown>).tokenRuntime == null);
 }
 
+function nativeTestAdmissionV2(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { schema, qualification, binding, bounds, ...extra } = value as Record<string, unknown>;
+  if (schema !== 'unicity-nb2-admission-v2' || qualification !== 'unqualified' || bounds !== null ||
+      Object.keys(extra).length !== 0 || !binding || typeof binding !== 'object' || Array.isArray(binding)) return false;
+  const { token, tokenRuntime } = binding as Record<string, unknown>;
+  return token === null && tokenRuntime === null;
+}
+
 /** Deployment pins, with test admission available only for the exact build-pinned native test release. */
 export function pinsOf(release: Release, manifestSha256?: string, buildSha256 = ''): DeploymentPins {
+  if (release.admissionEnvelope !== undefined && !nativeTestAdmissionV2(release.admissionEnvelope)) {
+    throw new Error('nb2-release.json: unsupported admission envelope for this test-only wallet');
+  }
   if (typeof release.pins !== 'object' || release.pins === null) throw new Error('nb2-release.json has no pins');
   const p = release.pins;
   const build = u(p.build, 'build');
