@@ -1,14 +1,13 @@
 # Add the fifth validator
 
+For public Regen9, use the [manual validator join](https://github.com/ristik/bft-core/blob/integration/enshrined-evm/docs/operations/validator-handbook.md#public-regen9). This network uses test value only. The container walkthrough below applies when the operator publishes a container bundle for the target generation.
+
 Run from an amd64 Linux Docker host with a reachable IPv4 address. Open or
 forward TCP 27652 and 29252 to the host. The container's execution and operator
 RPCs stay on loopback. Use the current generation's authenticated image
 announcement and [validator container quick start](https://github.com/ristik/bft-core/blob/integration/enshrined-evm/docs/operations/validator-handbook.md#quick-start-with-the-validator-container)
 to download, verify and load the image. Set `IMAGE` to the verified image ID
 and `PUBLIC_IP` to this operator's routed IPv4 address.
-
-For `tn-public-20261122`, the container bundle's `SHA256SUMS` digest is
-`6d79d4e297df97d4abe7bce7d1776cb3023deb7e5a4e27b5b2379dbc5dc062db`.
 
 ```bash
 docker volume create unicity-validator
