@@ -11,10 +11,10 @@ export const selector = (name: string) => hx(HE(ascii(name)).subarray(0, 4));
 export const caps: PayerPolicy = { signedBytes: 524_288, calldataBytes: 524_288, gas: 24_000_000n, maxNonce: 10_000n,
   maxFeePerGas: 30n, maxPriorityFeePerGas: 2n, maxTransactionFee: 10n ** 9n, feeBudget: 10n ** 12n, archives: [] };
 
-export async function recoveryFixture(ordinary = false) {
+export async function recoveryFixture(ordinary = false, semanticProfileHash?: Uint8Array) {
   const root = await makeRoot();
   const code = ascii('simulated ordinary');
-  const cfg = { ...makeConfig(root), verifierCodeHash: HE(code) };
+  const cfg = { ...makeConfig(root), verifierCodeHash: HE(code), ...(semanticProfileHash ? { semanticProfileHash } : {}) };
   const chain = await FakeChain.create(root, cfg);
   const aggregator = new FakeAggregator(root);
   const recovery = Uint8Array.from(new Uint8Array(20).fill(7));

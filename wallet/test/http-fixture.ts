@@ -6,19 +6,21 @@ import { join } from 'node:path';
 import { InclusionProof } from '@unicitylabs/state-transition-sdk/lib/api/InclusionProof.js';
 import { InclusionProofResponse } from '@unicitylabs/state-transition-sdk/lib/api/InclusionProofResponse.js';
 import { CborDeserializer as C } from '@unicitylabs/state-transition-sdk/lib/serialization/cbor/CborDeserializer.js';
+import { IMPORTED_TIP_PROFILE_HASH } from '@unicitylabs/native-bridge-plugin/nb2';
 import { hex, unhex } from '../src/hex.js';
 import { caps, recoveryFixture } from './recovery-world.js';
 
 const directory = process.argv[2];
 if (!directory) throw new Error('pass a directory for the simulated release');
 mkdirSync(directory, { recursive: true });
-const { rpc, chain, root, aggregator, pins, release } = await recoveryFixture(true);
+const { rpc, chain, cfg, root, aggregator, pins, release } = await recoveryFixture(true, unhex(IMPORTED_TIP_PROFILE_HASH));
 const genesisEntryId = hex(root.pin);
 const provenance = JSON.parse(readFileSync(new URL('../../vendor/native-bridge-plugin.provenance.json', import.meta.url), 'utf8'));
 const encode = (_key: string, value: unknown) => typeof value === 'bigint' ? String(value) : value instanceof Uint8Array ? hex(value) : value;
 const manifest = JSON.stringify({
-  ...release, pins,
-  package: { generation: 'browser fixture', validators: root.signers.length },
+  ...release, pins, status: 'testnet-provisional', realValueAuthorized: false,
+  package: { generation: 'browser fixture', validators: root.signers.length, chainId: Number(cfg.chainId),
+    genesisHash: `0x${hex(cfg.executionGenesis)}`, rpcUrl: `http://127.0.0.1/rpc/${cfg.chainId}` },
   bridge: { sources: { 'native-bridge-plugins': provenance.commit } },
   trust: { origin: { usableEpoch: '1', rootRound: '1000000' }, genesisEntryId },
 }, encode);
