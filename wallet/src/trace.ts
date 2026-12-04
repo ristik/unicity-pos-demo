@@ -64,7 +64,9 @@ function traceSource(input: string): { url: string; details: boolean; streaming?
   const base = globalThis.location?.origin ?? 'http://localhost';
   try {
     const url = new URL(input, base);
-    if (url.origin === base && TRACE_PATHS.has(url.pathname)) return { url: url.pathname, details: true };
+    if (url.origin === base && (TRACE_PATHS.has(url.pathname) || /^\/rpc\/[1-9]\d*$/.test(url.pathname))) {
+      return { url: url.pathname, details: true };
+    }
     if (url.origin === base && url.pathname === '/archive-rpc') return { url: '/archive-rpc', details: false };
   } catch { /* leave unknown URLs redacted */ }
   return { url: 'other endpoint', details: false };

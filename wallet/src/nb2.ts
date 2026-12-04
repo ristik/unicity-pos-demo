@@ -15,7 +15,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import {
-  AmbiguousBroadcast, HttpJsonRpc, LocalKeySigner, NativeBridgeV2, Nb2Error, RpcError, WalletError, appendTransfer, certifyChecked, deriveBridgeKey, evidenceOf,
+  AmbiguousBroadcast, HttpJsonRpc, LocalKeySigner, NativeBridgeV2, Nb2Error, RpcError, SealTooSoonError, WalletError, appendTransfer, certifyChecked, deriveBridgeKey, evidenceOf,
   freshMask, localOwner, transferRequest,
   type Aggregator, type DepositPlan, type DeploymentPins, type GasModel, type IntentsRecord, type JournalStore, type JsonRpc, type OwnerSigner, type ReconcileResult,
   type ReturnPlan, type ReturnRecord,
@@ -221,9 +221,18 @@ const sealTooSoonSelector = hex(keccak_256(new TextEncoder().encode('SealTooSoon
 
 /** A closing payment can be retried against the same burn when the vault permits the next seal. */
 export function sealWaitMessage(e: unknown): string | undefined {
-  if (!(e instanceof RpcError) || e.code === 0 || typeof e.data !== 'string' || !/^0x[0-9a-f]{72}$/i.test(e.data)) return;
-  if (e.data.slice(2, 10).toLowerCase() !== sealTooSoonSelector) return;
-  const block = BigInt(`0x${e.data.slice(10)}`);
+  const reason = e instanceof Nb2Error && e.rule === 'SealTooSoon' ? e.args?.[0] : undefined;
+  let block: bigint;
+  if (e instanceof SealTooSoonError) {
+    block = e.untilBlock;
+  } else if (reason && /^\d+$/.test(reason)) {
+    block = BigInt(reason);
+  } else if (e instanceof RpcError && e.code !== 0 && typeof e.data === 'string' && /^0x[0-9a-f]{72}$/i.test(e.data) &&
+             e.data.slice(2, 10).toLowerCase() === sealTooSoonSelector) {
+    block = BigInt(`0x${e.data.slice(10)}`);
+  } else {
+    return;
+  }
   return `The vault can pay again from block ${block}. Run Redeem again when the network reaches that block.`;
 }
 

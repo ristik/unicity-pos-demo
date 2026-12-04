@@ -27,7 +27,7 @@ export const COMPATIBLE_RELEASE_PLUGIN = env.VITE_NB2_RELEASE_PLUGIN ?? null;
 export const RELEASE_DIGEST = (env.VITE_NB2_RELEASE_SHA256 ?? '').trim().toLowerCase();
 
 export const DEFAULTS: Settings = {
-  rpc: '/rpc',
+  rpc: env.VITE_EVM_CHAIN_ID ? `/rpc/${env.VITE_EVM_CHAIN_ID}` : '/rpc',
   aggregator: '/aggregator',
   faucet: '/faucet/api',
   release: env.VITE_NB2_RELEASE ?? '/release/nb2-release.json',

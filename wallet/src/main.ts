@@ -151,14 +151,13 @@ async function connect(): Promise<string> {
     published = await fetchRelease(settings.release, RELEASE_DIGEST);
     const r = published.release;
     fact('release', `${published.url}: chain ${r.package?.chainId ?? '?'}, ${published.pins.build} vault build, deployment block ${published.pins.deploymentBlock}`);
-    // informational only: what the operator publishes is never used as the pin
-    if (published.publishedPin && published.publishedPin !== pin.toLowerCase().replace(/^0x/, '')) {
-      fact('warning', `the operator publishes genesis ${published.publishedPin}, not the pinned ${pin}: this build is for another network generation`);
-    }
     checkReleaseDigest(published, RELEASE_DIGEST);
     checkRevision(published.pluginCommit, BUILD_NBP, COMPATIBLE_RELEASE_PLUGIN);
   } catch (e) {
     cfgError = String(e);
+  }
+  if (published?.publishedPin && published.publishedPin !== pin.toLowerCase().replace(/^0x/, '')) {
+    throw new Error('This demo belongs to another testnet generation. Open the demo built for this release.');
   }
   const r = await bootstrapTrust(agg, pin, settings.network, '', published?.bundle);
   trust = r.trust;

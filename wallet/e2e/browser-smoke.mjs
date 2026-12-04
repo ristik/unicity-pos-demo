@@ -22,17 +22,18 @@ function loopbackUrl(value, protocols) {
 const base = loopbackUrl(url, ['http:', 'https:']);
 assert(base.pathname === '/demo/', 'use the private loopback demo at /demo/');
 const releaseUrl = new URL('/release/nb2-release.json', base).href;
-const rpcUrl = new URL('/rpc', base).href;
 const endpoint = process.env.PLAYWRIGHT_WS && loopbackUrl(process.env.PLAYWRIGHT_WS, ['ws:', 'wss:']).href;
 const engineAgents = { firefox: /\bFirefox\/\d/, chromium: /\b(?:HeadlessChrome|Chrome)\/\d/ };
 const names = selection.length ? selection : Object.keys(engineAgents);
 assert(names.every((name) => Object.hasOwn(engineAgents, name)) && new Set(names).size === names.length, 'choose firefox, chromium or both once');
 
 const hash = /^0x[0-9a-f]{64}$/i;
-const { chainId, genesisHash, releaseSha256 } = JSON.parse(await readFile(fixturePath, 'utf8'));
+const { chainId, genesisHash, releaseSha256, rpcPath = '/rpc' } = JSON.parse(await readFile(fixturePath, 'utf8'));
 assert(Number.isSafeInteger(chainId) && chainId > 0, 'SMOKE_FIXTURE chainId must be a positive safe integer');
 assert(typeof genesisHash === 'string' && hash.test(genesisHash), 'SMOKE_FIXTURE genesisHash must be a 32-byte 0x-prefixed hex hash');
 assert(typeof releaseSha256 === 'string' && /^[0-9a-f]{64}$/i.test(releaseSha256), 'SMOKE_FIXTURE releaseSha256 must be a SHA-256 hex digest');
+assert(rpcPath === '/rpc' || rpcPath === `/rpc/${chainId}`, 'SMOKE_FIXTURE rpcPath must match its chain ID');
+const rpcUrl = new URL(rpcPath, base).href;
 const fixture = { chainId, genesisHash: genesisHash.toLowerCase(), releaseSha256: releaseSha256.toLowerCase() };
 
 process.umask(0o077);
@@ -54,7 +55,7 @@ async function rpc(method, params = [], page) {
   };
   const reply = page ? await page.evaluate(async ({ url, request }) => {
     const response = await fetch(url, { ...request, mode: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) throw new Error(`/rpc: HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`${new URL(url).pathname}: HTTP ${response.status}`);
     return response.json();
   }, { url: rpcUrl, request }) : await (await checkedFetch(rpcUrl, request)).json();
   assert(reply?.jsonrpc === '2.0' && reply.id === 1 && !reply.error && Object.hasOwn(reply, 'result'), `${method} failed on the fixture RPC`);
@@ -65,6 +66,7 @@ function checkRelease(bytes) {
   assert.equal(createHash('sha256').update(bytes).digest('hex'), fixture.releaseSha256, 'served release digest differs from SMOKE_FIXTURE');
   const release = JSON.parse(bytes);
   assert.equal(release?.package?.chainId, fixture.chainId, 'release chain ID differs from SMOKE_FIXTURE');
+  if (rpcPath !== '/rpc') assert.equal(new URL(release?.package?.rpcUrl).pathname, rpcPath, 'release RPC path differs from SMOKE_FIXTURE');
   const genesis = release?.package?.genesisHash;
   assert(typeof genesis === 'string' && genesis.toLowerCase() === fixture.genesisHash, 'release genesis differs from SMOKE_FIXTURE');
   return release;
