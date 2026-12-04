@@ -22,6 +22,7 @@ import { DataHasherFactory } from '@unicitylabs/state-transition-sdk/lib/crypto/
 import { HashAlgorithm } from '@unicitylabs/state-transition-sdk/lib/crypto/hash/HashAlgorithm.js';
 import { NodeDataHasher } from '@unicitylabs/state-transition-sdk/lib/crypto/hash/NodeDataHasher.js';
 import { SigningService } from '@unicitylabs/state-transition-sdk/lib/crypto/secp256k1/SigningService.js';
+import { CborDeserializer } from '@unicitylabs/state-transition-sdk/lib/serialization/cbor/CborDeserializer.js';
 import { CborSerializer as C } from '@unicitylabs/state-transition-sdk/lib/serialization/cbor/CborSerializer.js';
 import { SparseMerkleTree } from '@unicitylabs/state-transition-sdk/lib/smt/radix/SparseMerkleTree.js';
 
@@ -146,13 +147,14 @@ function importedTipRootInput(parent: Block, certificate: Uint8Array): Uint8Arra
   const uc = decodeUc(certificate);
   const seal = uc.unicitySeal;
   const input = uc.inputRecord;
+  const [shardRound, shardEpoch] = CborDeserializer.decodeArray(TECHNICAL_RECORD, 5);
   const nullable = (word: Uint8Array | null) => word === null ? C.encodeNull() : cBytes(word);
   const origin = cArr(cUint(seal.networkId.id), cUint(seal.rootChainRoundNumber), cUint(seal.epoch), cUint(seal.timestamp),
     cBytes(seal.hash), cArr(cUint(input.roundNumber), cUint(input.epoch), nullable(input.previousHash), nullable(input.nullableHash),
       cUint(input.timestamp), nullable(input.blockHash)), cBytes(uc.technicalRecordHash!), cBytes(uc.shardConfigurationHash));
   const emptyListHash = HU(cArr());
-  return cArr(cUint(2), cUint(NETWORK), cUint(EVM_PARTITION), cBytes(Uint8Array.of(0x80)), cUint(seal.rootChainRoundNumber),
-    cUint(input.epoch), cUint(seal.epoch), cBytes(parent.hash), origin, TECHNICAL_RECORD, cArr(), cBytes(emptyListHash), cBytes(emptyListHash));
+  return cArr(cUint(2), cUint(NETWORK), cUint(EVM_PARTITION), cBytes(Uint8Array.of(0x80)), shardRound,
+    cUint(input.epoch), shardEpoch, cBytes(parent.hash), origin, TECHNICAL_RECORD, cArr(), cBytes(emptyListHash), cBytes(emptyListHash));
 }
 
 export interface Faults {
