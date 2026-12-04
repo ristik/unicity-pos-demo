@@ -8,6 +8,9 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { defineConfig, type Plugin, type ProxyOptions } from 'vite';
 
 const env = process.env;
+const chainId = env.VITE_EVM_CHAIN_ID;
+if (chainId && (!/^[1-9]\d*$/.test(chainId) || !Number.isSafeInteger(Number(chainId)))) throw new Error('VITE_EVM_CHAIN_ID must be a positive safe integer');
+const scopedRpc = chainId && `/rpc/${chainId}`;
 /** the plug-in commit the bundled tarball was built from (vendor/native-bridge-plugin.provenance.json): the page compares it with the manifest's */
 const nbpCommit = (JSON.parse(readFileSync(new URL('../vendor/native-bridge-plugin.provenance.json', import.meta.url), 'utf8')) as { commit: string }).commit;
 const gateway = env.UPSTREAM_GATEWAY ?? 'http://127.0.0.1:18545'; // EVM RPC at /, /aggregator, /api/v1/trustbases (bft-core deploy/testnet/gateway.py)
@@ -39,6 +42,7 @@ const proxy: Record<string, ProxyOptions> = {
   // first match wins: the trust-base pages before the faucet's /api
   '/api/v1/trustbases': to(gateway),
   '/api': to(faucet),
+  ...(scopedRpc ? { [`^${scopedRpc}(?:\\?|$)`]: to(gateway, scopedRpc) } : {}),
   '/rpc': to(gateway, '/rpc'),
   '/aggregator': to(gateway),
   '/faucet': to(faucet, '/faucet'),

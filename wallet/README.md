@@ -228,9 +228,9 @@ for the registry page. The file header lists the commands. `e2e/serve.mjs` (no d
 a host with the package needs no `node_modules` for the wallet.
 
 ```sh
-# Set RELEASE_DIR and the build pins from the authenticated generation release.
-VITE_TRUST_PIN="$GENESIS_ENTRY_ID" VITE_NB2_RELEASE_SHA256="$RELEASE_SHA256" npm run build
-node e2e/serve.mjs --dist dist --nb2 "$RELEASE_DIR" --port 4173 &
+# Set RELEASE_DIR, CHAIN_ID and the build pins from the authenticated generation release.
+VITE_EVM_CHAIN_ID="$CHAIN_ID" VITE_TRUST_PIN="$GENESIS_ENTRY_ID" VITE_NB2_RELEASE_SHA256="$RELEASE_SHA256" npm run build
+node e2e/serve.mjs --dist dist --nb2 "$RELEASE_DIR" --chain-id "$CHAIN_ID" --port 4173 &
 node e2e/drive.mjs http://127.0.0.1:4173/demo/ a:connect a:addr
 # Fund tab A and use a policy qualified for the deployment. BACKUP_PATH must name a fresh private file.
 node e2e/drive.mjs http://127.0.0.1:4173/demo/ \
@@ -254,7 +254,7 @@ Transfer verification needs no gas. Fund tab B only if it will make its own EVM 
 
 Use an isolated test generation with synthetic funds and its own release, RPC gateway and aggregator. Keep the faucet signer stopped and use a synthetic CAPTCHA fixture if serving faucet configuration. Build with that generation's trust pin and release SHA-256 as above. Serve the built demo on loopback with the generation's gateway and release files.
 
-Create a `SMOKE_FIXTURE` JSON file from the trusted private-generation pins. It must contain `chainId` as a positive integer, `genesisHash` as the `0x`-prefixed 32-byte EVM block-zero hash, and `releaseSha256` as the 64-character hex digest of `nb2-release.json`. Obtain these pins from the generation setup. The smoke hashes the served release, checks its package chain ID and genesis hash, and checks `eth_chainId` and block zero through `/rpc`. Each browser must load that release and reach that RPC. The smoke repeats the fixture checks before each funding call and exits on a mismatch.
+Create a `SMOKE_FIXTURE` JSON file from the trusted private-generation pins. It must contain `chainId` as a positive integer, `genesisHash` as the `0x`-prefixed 32-byte EVM block-zero hash, and `releaseSha256` as the 64-character hex digest of `nb2-release.json`. Set `rpcPath` to `/rpc/<chain-id>` for a generation-scoped build. The smoke hashes the served release, checks its package chain ID, genesis hash and scoped RPC path, then checks `eth_chainId` and block zero through the same route. Each browser must load that release and reach that RPC. The smoke repeats the fixture checks before each funding call and exits on a mismatch.
 
 `FUND_WALLET` names a trusted executable that takes the new wallet's EVM address as its only argument. The runner passes the verified RPC URL and pins as `SMOKE_RPC_URL`, `SMOKE_CHAIN_ID`, `SMOKE_GENESIS_HASH` and `SMOKE_RELEASE_SHA256`. The hook must use that RPC URL for the transfer and verify its chain ID and genesis against the supplied values before signing or sending. Fund with the fixture's own test funder and wait for mining. Write only the public `0x`-prefixed transaction hash to stdout. The smoke records that hash and checks for a successful receipt to the wallet on the pinned RPC before starting the deposit.
 
