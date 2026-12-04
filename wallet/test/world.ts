@@ -37,12 +37,12 @@ import { EMPTY_TRIE_ROOT, EMPTY_UNCLE_HASH, encodeHeader, type Header } from '..
 import { buildTrie } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/mpt.js';
 import { rlpBytes, rlpIndexKey, rlpList, rlpUintEnc } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/rlp.js';
 import { segmentSealedData } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/segment.js';
-import { TrustInput } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/trust.js';
+import { decodeUc, TrustInput } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/trust.js';
 import { RpcError, type JsonRpc } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/rpc.js';
 import { VaultModel, type RecipientBehaviour, type VaultEvent } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/vaultmodel.js';
 import { verdictAbi, verifyReturn } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/verify.js';
 import type { Aggregator } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/tokenops.js';
-import { deriveBridgeKey, type BridgeOptions } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/bridge.js';
+import { deriveBridgeKey, IMPORTED_TIP_PROFILE_HASH, type BridgeOptions } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/bridge.js';
 import { MeasuredGasModel, type GasModel } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/gas.js';
 import { LocalKeySigner } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/evm.js';
 import { MemoryJournalStore } from '../node_modules/@unicitylabs/native-bridge-plugin/lib/nb2/journal.js';
@@ -140,7 +140,20 @@ export class FakeAggregator implements Aggregator {
 
 interface Log { address: Uint8Array; topics: Uint8Array[]; data: Uint8Array }
 interface Rcpt { status: 0n | 1n; logs: Log[]; tx: Uint8Array; from: Uint8Array; revert: Uint8Array | null; gas: bigint; type: number }
-interface Block { header: Header; hash: Uint8Array; uc: Uint8Array | null; receipts: Rcpt[]; raws: Uint8Array[] }
+interface Block { header: Header; hash: Uint8Array; uc: Uint8Array | null; rootInput?: Uint8Array; receipts: Rcpt[]; raws: Uint8Array[] }
+
+function importedTipRootInput(parent: Block, certificate: Uint8Array): Uint8Array {
+  const uc = decodeUc(certificate);
+  const seal = uc.unicitySeal;
+  const input = uc.inputRecord;
+  const nullable = (word: Uint8Array | null) => word === null ? C.encodeNull() : cBytes(word);
+  const origin = cArr(cUint(seal.networkId.id), cUint(seal.rootChainRoundNumber), cUint(seal.epoch), cUint(seal.timestamp),
+    cBytes(seal.hash), cArr(cUint(input.roundNumber), cUint(input.epoch), nullable(input.previousHash), nullable(input.nullableHash),
+      cUint(input.timestamp), nullable(input.blockHash)), cBytes(uc.technicalRecordHash!), cBytes(uc.shardConfigurationHash));
+  const emptyListHash = HU(cArr());
+  return cArr(cUint(2), cUint(NETWORK), cUint(EVM_PARTITION), cBytes(Uint8Array.of(0x80)), cUint(seal.rootChainRoundNumber),
+    cUint(input.epoch), cUint(seal.epoch), cBytes(parent.hash), origin, TECHNICAL_RECORD, cArr(), cBytes(emptyListHash), cBytes(emptyListHash));
+}
 
 export interface Faults {
   /** The next N sends are included but answered with HTTP 503 (partial broadcast, #1121). */
@@ -216,18 +229,24 @@ export class FakeChain implements JsonRpc {
       return concat(Uint8Array.of(2), rlpList([rlpUintEnc(r.status), rlpUintEnc(cum), rlpBytes(new Uint8Array(256)), logs]));
     });
     const trie = buildTrie(enc.map((e, i) => [rlpIndexKey(i), e]), null);
+    const parent = this.blocks[Number(n) - 1];
+    const timestamp = 1_700_000_000n + n;
+    let rootInput: Uint8Array | undefined;
+    if (parent) {
+      parent.uc = await makeUc(this.certificateAuthority?.root ?? this.root, EVM_PARTITION, parent.header.stateRoot,
+        parent.hash, timestamp, this.certificateAuthority?.epoch);
+      if (toHex(this.cfg.semanticProfileHash) === IMPORTED_TIP_PROFILE_HASH) rootInput = importedTipRootInput(parent, parent.uc);
+    }
     const header: Header = {
-      parentHash: n === 0n ? new Uint8Array(32) : this.blocks[Number(n) - 1].hash, ommersHash: EMPTY_UNCLE_HASH, beneficiary: new Uint8Array(20),
+      parentHash: parent?.hash ?? new Uint8Array(32), ommersHash: EMPTY_UNCLE_HASH, beneficiary: new Uint8Array(20),
       stateRoot: sha(concat(ascii('state'), u256(n), ...raws)), transactionsRoot: buildTrie(raws.map((raw, i) => [rlpIndexKey(i), raw]), null).root, receiptsRoot: trie.root,
-      logsBloom: new Uint8Array(256), difficulty: 0n, number: n, gasLimit: 30_000_000n, gasUsed: cum, timestamp: 1_700_000_000n + n, extraData: new Uint8Array(),
+      logsBloom: new Uint8Array(256), difficulty: 0n, number: n, gasLimit: 30_000_000n, gasUsed: cum, timestamp,
+      extraData: rootInput ? HU(rootInput) : new Uint8Array(),
       mixHash: new Uint8Array(32), nonce: new Uint8Array(8), baseFeePerGas: 7n, withdrawalsRoot: EMPTY_TRIE_ROOT, blobGasUsed: 0n, excessBlobGas: 0n,
       parentBeaconBlockRoot: new Uint8Array(32),
     };
     const hash = HE(encodeHeader(header));
-    const parent = this.blocks[Number(n) - 1];
-    if (parent) parent.uc = await makeUc(this.certificateAuthority?.root ?? this.root, EVM_PARTITION, parent.header.stateRoot,
-      parent.hash, header.timestamp, this.certificateAuthority?.epoch);
-    this.blocks.push({ header, hash, uc: null, receipts, raws });
+    this.blocks.push({ header, hash, uc: null, rootInput, receipts, raws });
   }
 
   /** The verifier inside the vault: the plug-in's own relation (the Solidity verifier is NB2-05's). */
@@ -339,6 +358,7 @@ export class FakeChain implements JsonRpc {
     switch (method) {
       case 'eth_chainId': return q(CHAIN_ID);
       case 'eth_blockNumber': return q(top.header.number);
+      case 'eth_gasPrice': return q(top.header.baseFeePerGas! + 1n);
       case 'eth_maxPriorityFeePerGas': return q(1n);
       case 'eth_getBlockByNumber': {
         if (p[0] === 'pending' && p[1] === true) {
@@ -372,7 +392,9 @@ export class FakeChain implements JsonRpc {
       case 'unicity_getSealCompanionV1': {
         const i = this.blocks.findIndex((x) => h(x.hash) === p[0]);
         if (i <= 0) return { status: 'unknown' };
-        return { status: 'found', companion: { witnesses: [h(this.blocks[i - 1].uc!), h(TECHNICAL_RECORD)] } };
+        const input = this.blocks[i].rootInput;
+        return { status: 'found', companion: { witnesses: [h(this.blocks[i - 1].uc!), h(TECHNICAL_RECORD)],
+          ...(input ? { rootInput: h(input) } : {}) } };
       }
       case 'eth_getLogs': {
         const f = p[0];

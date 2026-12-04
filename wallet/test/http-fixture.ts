@@ -5,6 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InclusionProof } from '@unicitylabs/state-transition-sdk/lib/api/InclusionProof.js';
 import { InclusionProofResponse } from '@unicitylabs/state-transition-sdk/lib/api/InclusionProofResponse.js';
+import { TrustBaseStatus } from '@unicitylabs/state-transition-sdk/lib/api/bft/trustbase/TrustBaseRange.js';
+import { encodeTrustBaseResponse } from '@unicitylabs/state-transition-sdk/lib/api/bft/trustbase/TrustBaseResponseWire.js';
 import { CborDeserializer as C } from '@unicitylabs/state-transition-sdk/lib/serialization/cbor/CborDeserializer.js';
 import { IMPORTED_TIP_PROFILE_HASH } from '@unicitylabs/native-bridge-plugin/nb2';
 import { hex, unhex } from '../src/hex.js';
@@ -33,9 +35,21 @@ writeFileSync(join(directory, 'pins.env'), `export VITE_TRUST_PIN=${genesisEntry
 
 const funded = new Set<string>();
 createServer(async (req, res) => {
-  if (req.url?.startsWith('/api/v1/trustbases')) {
-    // Initial trust comes from the fixture's pinned release bundle.
-    res.writeHead(404).end();
+  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+  if (req.method === 'GET' && url.pathname === '/api/v1/trustbases') {
+    const from = url.searchParams.get('from') ?? '1';
+    if (!/^[1-9]\d{0,18}$/.test(from)) {
+      res.writeHead(400).end();
+      return;
+    }
+    const fromEpoch = BigInt(from);
+    const genesis = root.trust.history.entries[0];
+    const entries = fromEpoch === genesis.epoch ? [genesis.encode()] : [];
+    // The full fixture history is one epoch. An empty newer range is a successful freshness observation.
+    const range = encodeTrustBaseResponse({ network: genesis.networkId.id, fromEpoch,
+      status: BigInt(entries.length ? TrustBaseStatus.OK : TrustBaseStatus.NOT_YET_AVAILABLE),
+      effectiveEnd: genesis.epoch, endEntryId: root.pin, entries, nextEpoch: null });
+    res.writeHead(200, { 'content-type': 'application/cbor' }).end(range);
     return;
   }
   let id: unknown;
