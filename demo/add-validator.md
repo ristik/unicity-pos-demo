@@ -1,9 +1,12 @@
 # Add the fifth validator
 
-For public Regen9, use the [manual validator join](https://github.com/ristik/bft-core/blob/integration/enshrined-evm/docs/operations/validator-handbook.md#public-regen9). This network uses test value only. The container walkthrough below applies when the operator publishes a container bundle for the target generation.
+For the current public testnet, the [validator handbook](https://github.com/ristik/bft-core/blob/integration/enshrined-evm/docs/operations/validator-handbook.md#public-testnet-current-generation) names the [public manifest](https://pos.staging.unicity.network/release/manifest.json) as the source of the network identity; take chain ID, genesis hash and pins from there. This network uses test value only. The operator publishes a validator container bundle under `/release/validator-container/`, and the walkthrough below uses it. The [manual validator join](https://github.com/ristik/bft-core/blob/integration/enshrined-evm/docs/operations/validator-handbook.md#1-install-the-release) is the alternative.
 
 Run from an amd64 Linux Docker host with a reachable IPv4 address. Open or
-forward TCP 27652 and 29252 to the host. The container's execution and operator
+forward TCP 27652 and 29252 to the host. Reachable ports remain the
+recommendation: following the network works with outgoing connections only
+(seen on a home connection), but taking part in the committee that way has not
+been tested yet. The container's execution and operator
 RPCs stay on loopback. Use the current generation's authenticated image
 announcement and [validator container quick start](https://github.com/ristik/bft-core/blob/integration/enshrined-evm/docs/operations/validator-handbook.md#quick-start-with-the-validator-container)
 to download, verify and load the image. Set `IMAGE` to the verified image ID
