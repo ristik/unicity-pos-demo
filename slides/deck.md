@@ -288,7 +288,7 @@ https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e
 - **Post-term seal (#1297).** An old-committee signer is chargeable for an epoch `e` quorum seal at or after the successor's start round that commits a different root from the authenticated handoff root. H's own commit and late honest repeats of its root are exempt.
 - **Post-term evidence.** Anyone can submit the seal and signatures from more than ⅔ of the old committee's weight, including the charged signer. `Evidence` checks the installed lineage and epoch closure. Each statement and signer can be charged once.
 - **Shared penalty.** Both offences use `Evidence` and exclude the offender from future elections. The genesis default is 1% of exposed principal per offence, with a 5% lifetime cap per lot. The reporter gets 10% of the debit up to 1 UCT. The remainder goes to treasury.
-- **Retirement lock (#1298).** Stake stays locked through reporting and settlement. The UC-time floor is **8 days** in production (7 days W + 12 h reporting + 12 h settlement) and **1 hour** on the resettable testnet.
+- **Retirement lock (#1298).** Stake stays locked through reporting and settlement. The UC-time floor is **15 days** in production (14 days + 12 h reporting, then 12 h settlement) and **1 hour** on the resettable testnet.
 
 **Parking** lasts `2 × LIFETIME` with stake intact. Missing handoff proofs park elected joiners after expiry (#1303). Parking an incumbent requires the old committee's quorum to certify the miss (#1319).
 
@@ -303,7 +303,7 @@ settlement and historical lot caps. The active trust base governs until the hand
 The post-term reporting clock starts when the closed term is anchored on chain. Reports remain admissible
 while either the progress deadline or the UC-time deadline is still open. Maturity also requires
 retirement import, closed exposures, the round gates and settlement of accepted evidence.
-The report window includes time for inclusion. Contract bounds are 1,800–648,000 UC seconds for
+The report window includes time for inclusion. Contract bounds are 1,800–1,252,800 UC seconds for
 reporting and 1,800–43,200 for settlement. The time floor must cover their sum. The penalty defaults
 are 100 bps, 500 bps lifetime per lot and 1,000 bps bounty, capped at 1 UCT per case.
 EVM-domain evidence submissions revert with EvmEvidenceUndefined.
@@ -312,8 +312,8 @@ https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c
 https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/Evidence.sol#L349-L370
 https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/StakeCustody.sol#L600-L668
 https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/script/VRPosGenesis.s.sol#L238-L248
-https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/script/P85ReportProfile.sol#L4-L23
-https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/PolicyBounds.sol#L20-L49
+https://github.com/ristik/unicity-pos-contracts/blob/c02b8af9f9d19ec72dc3bc7138b76fcb437d038d/script/P85ReportProfile.sol#L4-L23
+https://github.com/ristik/unicity-pos-contracts/blob/c02b8af9f9d19ec72dc3bc7138b76fcb437d038d/src/p85/PolicyBounds.sol#L20-L49
 https://github.com/ristik/unicity-pos-contracts/blob/9da828205924281a106352b815af219e22d478e3/test/p85/RetirementWindow.t.sol
 https://github.com/ristik/bft-core/blob/0ec2ffcfb7da3c2541c983be050f20e43d2ddaa7/docs/design/d5-accountability-retirement-inbox.md
 https://github.com/ristik/ureth/blob/00c059e80212d05a8a439a8fe7b3ab249158ee39/crates/unicity/execution/README.md#L5-L8 -->
@@ -329,9 +329,9 @@ https://github.com/ristik/ureth/blob/00c059e80212d05a8a439a8fe7b3ab249158ee39/cr
 | election cadence | 3,600 rounds **and** 1,800 s | 100,000 rounds and 1 week |
 | activation lead | 10 root rounds | 2–1,000 |
 | evidence window / holds | 1,000 / 2,000 rounds | |
-| post-term report window | 1,800 UC seconds | 648,000 UC seconds |
+| post-term report window | 1,800 UC seconds | 1,252,800 UC seconds |
 | settlement margin | 1,800 UC seconds | 43,200 UC seconds |
-| UC-time floor before maturity | 3,600 s (1 h) | 691,200 s (8 days) |
+| UC-time floor before maturity | 3,600 s (1 h) | 1,296,000 s (15 days) |
 | governance delay | 2,000 rounds and 3,600 s | |
 | rewards | 1 UCT / 1,000 rounds | pool 10,000 UCT |
 
