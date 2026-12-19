@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1136" height="454" viewBox="0 0 1136 454"
      role="img" aria-labelledby="title description">
   <title id="title">Epoch change: state graph</title>
-  <desc id="description">In the root lane, Prepare moves idle to prepared and pauses shard certification. Freeze endorses the handoff and keeps the pause in place. Abort resumes epoch E. H commits the handoff and adds a UTB entry. The successor activates and the root becomes idle again, with the new assignment installed in the shard lane. The shard and ureth rebind to the successor authority context. A joiner enrolls its authority and verifies both activated epochs. A new signing session enables the first shard block under successor trust. The shard sends that block for certification to acknowledge the assignment to the roots. A leaving validator keeps serving while exclusion is pending and stops after acknowledgement, closure and evidence retention.</desc>
+  <desc id="description">Prepare pauses certification at the last certified EVM parent. A lapse before Freeze or a committed Abort before the handoff resumes epoch E. Freeze records the outgoing quorum’s endorsement. Once the handoff record H is final, the outgoing quorum signs the successor UTB entry. The verified switch ends old signing duties. The first successor EVM block extends the frozen parent. Consensus certification of that block acknowledges the assignment. A leaving validator keeps the evidence available through closure and checks that it is safe to stop.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M0 0 8 4 0 8z" fill="#59636f"/>
@@ -21,8 +21,8 @@
 
   <rect class="lane" x="3" y="3" width="473" height="448" rx="8"/>
   <rect class="lane" x="663" y="3" width="470" height="448" rx="8"/>
-  <text class="heading" x="22" y="31">Root consensus and handoff control</text>
-  <text class="heading" x="682" y="31">EVM shard validator and ureth</text>
+  <text class="heading" x="22" y="31">Consensus Layer</text>
+  <text class="heading" x="682" y="31">EVM adapter and Execution node</text>
 
   <g class="edge">
     <!-- Root transitions -->
@@ -32,6 +32,7 @@
     <path d="M53 303v23"/>
     <path d="M53 372v23"/>
     <path d="M249 206h50"/>
+    <path d="M221 161v10h99v11"/>
 
     <!-- Shard transitions, including first enrollment and leaving -->
     <path d="M707 94v21"/>
@@ -67,48 +68,49 @@
   </g>
 
   <g class="state">
-    <text x="34" y="75">idle · epoch E</text>
-    <text x="34" y="144">prepared</text>
-    <text x="34" y="202">frozen / endorsed</text>
-    <text x="311" y="202">aborted</text>
-    <text x="34" y="272">committed</text>
-    <text x="34" y="346">idle · epoch E+1</text>
+    <text x="34" y="75">Epoch E</text>
+    <text x="34" y="144">Prepared</text>
+    <text x="34" y="202">Endorsed</text>
+    <text x="311" y="202">Resume epoch E</text>
+    <text x="34" y="272">Final</text>
+    <text x="34" y="346">Epoch E+1</text>
     <text x="34" y="415">Acknowledged</text>
 
     <text x="693" y="66">Running in E</text>
     <text x="693" y="134">Certification paused</text>
     <text x="693" y="211">Certifying again in E</text>
-    <text x="693" y="345">Rebound to E+1</text>
+    <text x="693" y="345">Epoch E+1</text>
     <text x="932" y="328">Joining validator</text>
-    <text x="693" y="415">First E+1 shard block</text>
+    <text x="693" y="415">First E+1 EVM block</text>
     <text x="932" y="404">Leaving validator</text>
   </g>
   <g class="detail">
-    <text x="34" y="221">Frozen parent endorsed</text>
-    <text x="311" y="221">Epoch E resumes</text>
-    <text x="34" y="292">UTB entry on H finality</text>
-    <text x="34" y="365">Successor root installed</text>
-    <text x="34" y="434">Roots record assignment ack</text>
+    <text x="34" y="221">Frozen EVM parent</text>
+    <text x="311" y="221">No new UTB entry</text>
+    <text x="34" y="292">Handoff record H</text>
+    <text x="34" y="365">Old signing duties end</text>
+    <text x="34" y="434">First block certified</text>
 
-    <text x="693" y="85">Leavers keep serving</text>
-    <text x="693" y="153">No new rounds certified</text>
-    <text x="693" y="364">New EVM authority context</text>
-    <text x="932" y="347">Enroll authority, then</text>
-    <text x="932" y="365">verify both active epochs</text>
-    <text x="693" y="434">Certified under new trust</text>
-    <text x="932" y="422">Stop after exclusion ack,</text>
-    <text x="932" y="439">closure and archiving</text>
+    <text x="693" y="85">Current assignment</text>
+    <text x="693" y="153">Retain the certified parent</text>
+    <text x="693" y="364">New assignment</text>
+    <text x="932" y="347">Verify state and</text>
+    <text x="932" y="365">signing authority</text>
+    <text x="693" y="434">Extends frozen parent</text>
+    <text x="932" y="422">Keep evidence until</text>
+    <text x="932" y="439">safe to stop</text>
   </g>
   <g class="transition">
     <text x="65" y="110">Prepare</text>
     <text x="65" y="177">Freeze</text>
-    <text x="65" y="246">Order H</text>
-    <text x="65" y="320">Activate successor</text>
+    <text x="65" y="246">Commit H</text>
+    <text x="65" y="320">Sign UTB entry and switch</text>
+    <text x="329" y="169">Lapse or Abort</text>
     <text x="274" y="199" text-anchor="middle">Abort</text>
     <text x="719" y="389">New signing session</text>
     <text class="sync" x="567" y="131">Pause at Prepare</text>
     <text class="sync" x="567" y="199">Resume certification</text>
     <text class="sync" x="567" y="342">Install assignment</text>
-    <text class="sync" x="567" y="412">Shard sends ack</text>
+    <text class="sync" x="567" y="412">Certify first block</text>
   </g>
 </svg>

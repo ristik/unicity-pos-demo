@@ -1,44 +1,46 @@
-%% Maintenance source for the hand-drawn epoch-change-states.svg and its planned expiry caption.
+%% Maintenance source for the hand-drawn epoch-change-states.svg.
 stateDiagram-v2
     direction LR
-    state "Root consensus and handoff control" as Root {
+    state "Consensus Layer" as Root {
         direction TB
-        state "idle · epoch E" as IdleOld
-        state "prepared" as Prepared
-        state "frozen / endorsed" as Endorsed
-        state "aborted · epoch E resumes" as Aborted
-        state "committed · UTB entry on H finality" as Committed
-        state "idle · successor root installed" as IdleNew
-        state "Acknowledged · roots record assignment ack" as Acknowledged
+        state "Epoch E" as IdleOld
+        state "Prepared" as Prepared
+        state "Endorsed · frozen EVM parent" as Endorsed
+        state "Epoch E resumes · no new UTB entry" as Resumes
+        state "Final · handoff record H" as Final
+        state "Epoch E+1 · old signing ends" as IdleNew
+        state "Acknowledged · assignment in effect" as Acknowledged
 
         IdleOld --> Prepared: Prepare
-        Prepared --> Endorsed: Freeze keeps the shard paused
-        Endorsed --> Aborted: Abort
-        Endorsed --> Committed: Order H
-        Committed --> IdleNew: Activate successor
-        IdleNew --> Acknowledged
+        Prepared --> Resumes: Lapse or committed Abort
+        Prepared --> Endorsed: Freeze
+        Endorsed --> Resumes: Committed Abort
+        Endorsed --> Final: Commit H
+        Final --> IdleNew: Endorse successor UTB entry and switch
+        IdleNew --> Acknowledged: Certify the first successor EVM block
         note right of Endorsed
-            Planned: an endorsed attempt must carry Abort on any extension after F+N.
+            Order H through round F + 24, where F is the Freeze round.
+            After that deadline the next extension must carry Abort.
         end note
     }
-    state "EVM shard validator and ureth" as Shard {
+    state "EVM Engine API protocol adapter and EVM Execution node" as Shard {
         direction TB
-        state "Running in E · leavers keep serving" as Running
-        state "Certification paused · no new shard rounds certified" as Paused
+        state "Running in E" as Running
+        state "Certification paused · retain the certified parent" as Paused
         state "Certifying again in E" as Resumed
-        state "Rebound to E+1 · new EVM authority context" as Rebound
-        state "Joining validator · enroll authority, then verify active root and shard epochs" as Enrolled
-        state "First E+1 shard block · certified under new trust" as FirstBlock
-        state "Leaving validator · stop after ack, closure and evidence retention" as Stopped
+        state "Epoch E+1 · extend the frozen parent" as Rebound
+        state "Joiner · verify state and signing authority" as Enrolled
+        state "First E+1 EVM block" as FirstBlock
+        state "Leaver · retain evidence through closure" as Stopped
 
         Running --> Paused
         Paused --> Rebound
         Rebound --> FirstBlock: New signing session
         Rebound --> Enrolled: Joining
         Enrolled --> FirstBlock: New signing session
-        FirstBlock --> Stopped: After roots record exclusion ack
+        FirstBlock --> Stopped: Check closure and safe shutdown
     }
     Prepared --> Paused: Pause at Prepare
-    Aborted --> Resumed: Resume certification
+    Resumes --> Resumed: Resume certification
     IdleNew --> Rebound: Install assignment
-    FirstBlock --> Acknowledged: Acknowledge assignment
+    FirstBlock --> Acknowledged: Certification acknowledges the assignment
