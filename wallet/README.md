@@ -1,7 +1,7 @@
 # Demo wallet
 
 A minimal in-browser wallet for the Unicity demo: Vite + TypeScript, no framework, plain DOM. It is built to a static bundle served at
-`/demo/` on the network's own origin, so `/rpc`, `/aggregator`, `/api/...` and `/release/` are same-origin and need no CORS.
+`/demo/` on the network's own origin, so the scoped RPC, `/aggregator`, `/api/...` and `/release/` are same-origin and need no CORS.
 
 ## What it does
 
@@ -70,7 +70,7 @@ It starts from the **validator registry (VR, `0xff…03`)** and its **election m
 The installed partition list is root-side state, not VR storage, so the page shows the partition *changes* VR handled (ReplaceAggregatorValidators, AddPartition,
 UpdatePartition), not the partition table. VR polls cheaply (seven calls) and reads everything when a pointer moves or every 30 s.
 
-The registry reads are tested against a fixture chain for both modes (`test/vr.test.ts`). The PoS panels have been tested with that fixture only, not against a live PoS generation.
+The registry reads are tested against a fixture chain for both modes (`test/vr.test.ts`). Open the [public registry view](https://pos.staging.unicity.network/demo/pos.html) to inspect the live PoS generation.
 
 ### The P85 panels (PoS, and networks without VR)
 
@@ -110,20 +110,26 @@ Endpoints default to same-origin paths. The *Network settings* panel overrides t
 
 | setting | default | what |
 |---|---|---|
-| `rpc` | `/rpc` | EVM JSON-RPC, the public gateway's methods. The wallet's bridge reads need `eth_getLogs` (exactly one address and an explicit numeric window of at most 10,000 blocks), `eth_getBlockReceipts` and `unicity_getSealCompanionV1` besides `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`/`ByHash`, `eth_call`, `eth_estimateGas`, `eth_getTransactionReceipt`, `eth_getTransactionCount`, `eth_gasPrice`/fee reads, `eth_getBalance`, `eth_getCode` and `eth_sendRawTransaction`. |
+| `rpc` | `/rpc/1451541132` on regen12, set by `VITE_EVM_CHAIN_ID` | EVM JSON-RPC, the public gateway's methods. The wallet's bridge reads need `eth_getLogs` (exactly one address and an explicit numeric window of at most 10,000 blocks), `eth_getBlockReceipts` and `unicity_getSealCompanionV1` besides `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`/`ByHash`, `eth_call`, `eth_estimateGas`, `eth_getTransactionReceipt`, `eth_getTransactionCount`, `eth_gasPrice`/fee reads, `eth_getBalance`, `eth_getCode` and `eth_sendRawTransaction`. |
 | `aggregator` | `/aggregator` | aggregator JSON-RPC. The SDK reads trust-base pages from `/api/v1/trustbases` on the same origin. |
 | `faucet` | `/faucet/api` | faucet API: `<faucet>/network`, `<faucet>/claim` |
 | `release` | `/release/nb2-release.json` (or `VITE_NB2_RELEASE`) | the deployment's native bridge v2 release manifest. Its trust bundle and `trust-base.genesis.entryid` are read beside it (the manifest's `trust.bundle` names the bundle). The wallet also checks the release digest before using its B1 authority and continuation calibration. |
-| `trustPin` | `VITE_TRUST_PIN` at build time (`.env.production`) | the genesis EntryID that the trust history starts from. It is never taken from the server: without a pin, the page says so and does not connect. The manifest's published pin is only compared with it (a mismatch is shown as a warning). Setting it here is a developer override, and the page shows a banner while it is in use. |
+| `trustPin` | `VITE_TRUST_PIN` at build time | the genesis EntryID that the trust history starts from. It is never taken from the server: without a pin, the page says so and does not connect. The manifest's published pin is only compared with it (a mismatch is shown as a warning). Setting it here is a developer override, and the page shows a banner while it is in use. |
 | `network` | `VITE_NETWORK_ID` or 3 | the root network id, needed only when the first trust-base page is not a complete bundle |
 
 The bridge is opened with the plug-in's installation check: the RPC's chain ID, the vault's `config()` equal to the manifest's pinned Γ, and the vault's runtime code hash
 equal to the pinned one. A refusal (`BadDeployment`) means the manifest and the node are not the same deployment (a reset network, a wrong URL or a stale manifest), and nothing is sent.
 
-For public Regen9 (chain ID `1480579750`), set `VITE_TRUST_PIN` to
-`0x0364eddff994f5cd4a7c4cfeac16342bfcfaeb9bbdc75522f6810a506d4ae12d` and
-`VITE_NB2_RELEASE_SHA256` to the Regen9 checksum in the [repository README](../README.md).
-The bundled plug-in matches the published release. The PoS visualizer reads the deployment addresses from the public manifest.
+The [public regen12 build](https://pos.staging.unicity.network/demo/) uses these values. Confirm them against the [repository release pins](../README.md#public-testnet) before building.
+
+```sh
+export VITE_EVM_CHAIN_ID=1451541132
+export VITE_TRUST_PIN=0xeccee8b870b02a78a8fb24f4e71e51a74b95cb6e55e51a39e086577485fd6d69
+export VITE_NB2_RELEASE_SHA256=5a54561deae6b96f0f84cf347984e9f02faff9341632a9dfd6de8a73c653e13d
+```
+
+The hosted build uses the plug-in from `72fda6d09f9b0ce74f44a1711f7091393e68c675`. The [vendored package](../vendor/native-bridge-plugin.provenance.json) is from `8dd9b913`. Setting the three variables alone leaves the local bridge closed because its plug-in revision differs. The PoS visualizer reads the deployment addresses from the public manifest.
+
 The wallet refreshes authenticated UTB history on expiry or a newer signer epoch. Return submissions also require finalized destination import of the epochs they use.
 
 Native test admission requires a release that matches `VITE_NB2_RELEASE_SHA256` byte for byte. The release must be `testnet-provisional` with `realValueAuthorized` set to `false`. Any `fundingQualified` flag must be `false`. The wallet's test path also requires native UCT funding and unqualified admission envelopes.
@@ -132,7 +138,7 @@ Native test admission requires a release that matches `VITE_NB2_RELEASE_SHA256` 
 
 **Return payer policy** is prefilled at connect with testnet defaults: the release’s `userGasLimit` and byte limits, and fee caps from the gateway’s current `eth_gasPrice` (the reference constants, with a note, if the price cannot be read; it is replaced once the price is readable). Text you typed or pasted is never overwritten; **reset to testnet defaults** restores the defaults. Review the ceilings before running. It sets the gas, byte, nonce and fee ceilings for the return and can list public HTTPS archive origins or the same-origin `/archive-rpc` proxy for an authenticated provider. The policy is held in the tab; after a reload the defaults are filled again. **Plan return** reports whether the measured ordinary route or continuation fits. Run **Burn** and choose a private destination outside the browser profile; a browser without the Save File picker (Firefox) downloads `nb2-return.private.json` and asks you to confirm it was saved before the burn continues. The wallet journals the signed request, saves the portable backup, and waits for the file to close successfully before submitting for certification. If the save fails, Run again to save and resume the same request. Keep the private file with your return records.
 
-**Redeem** shares payment and fee reconciliation across both routes. When continuation is active, press **Run** to authenticate the next Progress or gap receipt. Repeat until the vault records a certified `Paid` receipt. After a reload the wallet replays its certified checkpoints and reconciles any exact signed transaction still pending. Use the same payer and profile to resume in-flight progress. If an ordinary burn later exceeds its envelope, select the continuation option after reconciling any pending ordinary transaction. [NB2 v1.1 wallet guide](https://github.com/ristik/native-bridge-plugins/blob/a2ce55ffe4a221ed0f25b7954084d6379528dd20/docs/nb2-wallet-guide.md)
+**Redeem** shares payment and fee reconciliation across both routes. When continuation is active, press **Run** to authenticate the next Progress or gap receipt. Repeat until the vault records a certified `Paid` receipt. After a reload the wallet replays its certified checkpoints and reconciles any exact signed transaction still pending. Use the same payer and profile to resume in-flight progress. If an ordinary burn later exceeds its envelope, select the continuation option after reconciling any pending ordinary transaction. [NB2 v1.1 wallet guide](https://github.com/ristik/native-bridge-plugins/blob/main/docs/nb2-wallet-guide.md)
 
 The payer pays market gas to settle. If the wallet reports a balance shortfall, add test UCT or wait for fees to fall. When the vault delays a payment that would close a seal, the wallet shows the next block at which the vault can pay. Run **Redeem** again to finish the same return once the network reaches that block.
 
@@ -203,10 +209,10 @@ npm run build         # tsc --noEmit (strict) + vite build → dist/, served und
 npm run dev           # http://localhost:5173/demo/ with the proxy below
 ```
 
-The dev server (and `vite preview`) proxies the same-origin routes to upstreams. The defaults match these ssh tunnels to the server's loopback ports:
+With `VITE_EVM_CHAIN_ID` set, the development proxy strips the matching `/rpc/<chain-id>` prefix before forwarding to the gateway. Without it, the local default is `/rpc`. The dev server and `vite preview` proxy same-origin requests to the configured upstreams. If you have an authorized development host, set `SERVER` to its SSH name and open tunnels to its local gateway and faucet.
 
 ```sh
-ssh -N -L 18545:127.0.0.1:8545 -L 18088:127.0.0.1:8088 <server>
+ssh -N -L 18545:localhost:8545 -L 18088:localhost:8088 "${SERVER:?Set SERVER to your development host}"
 ```
 
 | route | upstream (env) | default |
