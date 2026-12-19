@@ -19,7 +19,9 @@ style: |
 
 ### Enshrined EVM · stake-elected validators · NB2 v1.1 · trust-base history
 
-Public testnet `tn-public-regen9` (chain ID `1480579750`). Test value only.
+Public testnet `tn-public-regen12` · Chain ID `1451541132` · Live since 17 December 2026
+
+Test value only.
 
 <!-- Speaker: 45 min. About 15 min of slides, about 20 min demo, 10 min Q&A.
 Check the live network and release manifest before presenting. -->
@@ -28,12 +30,12 @@ Check the live network and release manifest before presenting. -->
 
 ## What we'll show
 
-1. **The setup**: what runs on the testnet, its endpoints and repos.
-2. **Assets demo** (NB2 v1.1): UCT from the faucet → **deposit** → mint a Unicity token → split → send to a second wallet (another tab) → **burn** → **redeem** on the EVM.
-3. **PoS demo**: the committee, stakes and quorum, live. A new validator joins from a container. The election **selects it by stake**, and the validator **publishes its own proof** and verifies activation with its local root. An old-epoch token **still verifies**. A forged one is rejected.
-4. **How it works underneath**: elections, slashing, governance, the bridge. Then PoA, the intermediate mode, and what's still left to do.
+1. **The setup** covers the public testnet, its endpoints and repositories.
+2. **Assets demo** (NB2 v1.1) · Get UCT from the faucet → **deposit** → mint a Unicity token → split → send to a second wallet in another tab → **burn** → **redeem** on the EVM.
+3. **PoS demo** · Inspect the live committee, stakes and quorum. Follow a validator from registration in Docker through stake election and activation. Check a token from an earlier epoch and reject a forged copy.
+4. **How it works underneath** covers elections, slashing, governance, the bridge, the PoA alternative and the remaining work.
 
-The assets demo runs in a browser with zero configuration, using a burner key and public endpoints.
+The assets demo runs in the browser with a temporary key and public endpoints.
 
 ---
 
@@ -48,32 +50,30 @@ the stack · proof of stake · governance · bridge · tested limits · maturity
 ## The stack in one picture
 
 ```
-            ┌──────────── one validator organization ────────────┐
-            │  root node ── BFT consensus, epochs, handoffs      │
-            │  shard node ─ certifies EVM blocks (partition 8)   │
-  ×N        │  authority ── signing keys (root vote, EVM, PoPs)  │
-            │  ureth ────── EVM execution (reth fork)            │
-            └────────────────────────────────────────────────────┘
-                         │ unicity certificates (UC)
-   ValidatorRegistry + PoS module (EVM system contracts) ── stake, elections, live config
-   aggregator-go (partition 7, SMT) ── token state certification
-   SDKs (JS / Rust / Java 4.0) ── self-contained tokens + UTB history
+           ┌──────────── Roles of one logical validator ──────────────────┐
+           │ Consensus validator ───────────── root votes and handoffs    │
+  ×N       │ EVM Engine API protocol adapter ─ block proposals and checks │
+           │ EVM Execution node (ureth) ────── block execution and state  │
+           │ Signing authority ─────────────── EVM signatures             │
+           └──────────────────────────────────────────────────────────────┘
+                  Consensus Layer → Unicity Certificates (UCs)
+   EVM partition 8 ── ValidatorRegistry, PoS contracts, native UCT and bridge vaults
+   Aggregator partition 7 ── commitments to token state transitions
+   Clients ── JavaScript, Rust and Java SDKs verify tokens and signed trust history
 ```
 
-- **The committee is elected on chain, from stake.** Roots read the result from certified EVM state. There is no coordinator service.
-- One security principal per validator: root key and EVM key are different keys bound to one identity. Keys are not shared between services.
-- We already assume a 2/3 honest majority of bft-core, so it is fine to trust that 1/2 of the co-hosted EVM execution clients are honest.
+- **Stake elects the committee on chain.** Consensus validators verify the result against certified EVM state. The paired EVM assignment uses the same identities and weights.
+- Consensus and EVM duties use distinct signing keys. The adapter requests certification after checking execution. The EVM Execution node has no separate vote.
 
 ---
 
 ## Key terms
 
-- **Unicity certificate (UC)**: the root's proof that a shard state was certified. Valid when the signers reach `⌊2W/3⌋+1` of **the seal's own epoch's** committee weight W.
-- **Epoch**: a period with one fixed committee (members, keys, weights). It changes only through the **handoff**: election → Intent → Prepare → Freeze → Commit (H) → switch to J → Boundary acknowledged.
-- **ValidatorRegistry (VR)** `0xff…03`: holds identities, the **election module pointer** and live config. Its output for an epoch boundary is what the roots install.
-- **Election module**: the policy that picks the committee. **PoS** elects by bonded stake. PoA, where the Foundation admits members, is the intermediate mode; both sit behind one interface.
-- **UTB (trust-base history)**: an append-only chain of signed root trust-base entries, one per epoch, each signed by its predecessor's quorum. The genesis entry ID is the network's trust pin.
-  → *Tokens stay verifiable across validator rotations.*
+- A **Unicity Certificate (UC)** proves that the Consensus Layer certified a shard state. Clients verify the proof and seal under the signing epoch’s committee. With total weight W, the seal needs `⌊2W/3⌋ + 1`.
+- An **epoch** fixes membership, keys, weights and rules. A **handoff** transfers authority after the outgoing committee finalizes the change and signs the successor entry. Certification of the first successor EVM block acknowledges the assignment.
+- **ValidatorRegistry (VR)** at `0xff…03` records identities, the active election module and configuration. Consensus validators check its certified output before a handoff.
+- The **election module** selects the proposed committee. PoS uses bonded stake. PoA uses Foundation admission.
+- The **Unicity Trust Base (UTB)** has one entry per epoch. Clients pin the genesis entry ID and verify each successor against the preceding committee. Revision 4 commits to the certified EVM checkpoint at the handoff.
 
 ---
 
@@ -82,32 +82,32 @@ the stack · proof of stake · governance · bridge · tested limits · maturity
 <div class="cols">
 <div>
 
-| | |
+| | Regen12 · revision 4 |
 |---|---|
-| Release | [Network API](https://pos.staging.unicity.network/api/network) · [Release manifest](https://pos.staging.unicity.network/release/manifest.json) |
-| Validators | **4 at genesis** · **16**-seat PoS limit |
-| Weight | `⌊bonded principal / 100 UCT⌋` |
-| Elections | **400 rounds** and **300 s** of UC time |
-| Governance | 3-of-5 · 2,000 rounds **and** 3,600 s |
-| EVM cadence | **1 s** target and **1 s** certified minimum |
-| Hardware | 6c/12t, 64 GB, 2 × 1 TB NVMe |
+| Identity | [Network API](https://pos.staging.unicity.network/api/network) · [Release manifest](https://pos.staging.unicity.network/release/manifest.json) |
+| Validators | **4 at genesis** · target 5 · max 16 |
+| Raw weight | `⌊stake / 100 UCT⌋` |
+| Election | **1,334 rounds and 1,200 s** |
+| Governance | 3 of 5 · 2,000 rounds and 3,600 s |
+| EVM cadence | 1 s target and minimum |
+| Follower | Seatless, signing disabled |
 
 </div>
 <div>
 
-| Endpoint | |
+| Endpoint | Service |
 |---|---|
-| `POST /rpc` | EVM JSON-RPC (allow-listed) |
-| `POST /aggregator` | aggregator JSON-RPC |
-| `GET /api/v1/trustbases` | UTB history (CBOR) |
-| `/faucet/` | hCaptcha faucet |
-| `/demo/`, `/demo/pos.html` | wallet, PoS visualizer |
-| `/release/` | NB2 manifest, pinned UTB, B1 checkpoint |
+| [`/rpc/1451541132`](https://pos.staging.unicity.network/rpc/1451541132) | EVM JSON-RPC (POST) |
+| `/aggregator` | JSON-RPC (POST) |
+| `/api/v1/trustbases` | UTB history (CBOR) |
+| [`/faucet/`](https://pos.staging.unicity.network/faucet/) | Test UCT with hCaptcha |
+| [`/demo/`](https://pos.staging.unicity.network/demo/) · [`pos.html`](https://pos.staging.unicity.network/demo/pos.html) | Wallet · PoS visualizer |
+| `/release/` | [NB2 release](https://pos.staging.unicity.network/release/nb2-release.json) · [Checkpoints](https://pos.staging.unicity.network/release/checkpoints/index.json) |
 
 </div>
 </div>
 
-Public host **pos.staging.unicity.network**. Root and shard administration, authority sockets, Engine API and metrics stay on the private network.
+**pos.staging.unicity.network** · Epochs last about 20 minutes. Testnet root keys are disposable. Each reset starts a new network with fresh keys and a new trust pin.
 
 ---
 
@@ -117,51 +117,51 @@ Public host **pos.staging.unicity.network**. Root and shard administration, auth
 
 | Repo | Role | Branch |
 |---|---|---|
-| `ristik/bft-core` | root chain, shard nodes, Engine API adapter, epochs, UTB, VR handoff, `ubft validator` / `ubft governance`, testnet package | `integration/enshrined-evm` |
-| `ristik/ureth` | EVM execution: reth fork + system prefix, SealRegistry kernel, record import, precompiles | `unicity/main` |
-| `ristik/unicity-pos-contracts` | PoS (StakeCustody, ElectionPolicy, Evidence, RewardPool, GovernanceParams), the VR adapter, ValidatorRegistry, PoaElection, FoundationMultisig, NB2 vault + verifier | `main` |
-| `ristik/native-bridge-plugins` | NB2 v1.1 with continuation: TS wallet plug-in, Rust port, reference CLI wallet, vectors | `main` |
-| `ristik/aggregator-go` | aggregator + UTB history + uc-consolidation; follows its shard config from the roots | `integration/enshrined-evm` |
-| `ristik/state-transition-sdk-{js,rust,java}` | SDK 4.0: `RootTrustBaseV2`, `TrustBaseHistory` | `integration/enshrined-evm` |
-| `ristik/bft-go-base` | shared Go types, trust-base codecs | `integration/enshrined-evm` |
-| `ristik/unicity-pos-demo` | this wallet, PoS visualizer and slides | `main` |
+| `ristik/bft-core` | Consensus Layer, EVM Engine API protocol adapters, handoff and testnet package | `integration/enshrined-evm` |
+| `ristik/ureth` | EVM Execution nodes based on reth, system calls and precompiles | `unicity/main` |
+| `ristik/unicity-pos-contracts` | SealRegistry, ValidatorRegistry, PoS contracts, PoaElection, FoundationMultisig and NB2 | `main` |
+| `ristik/native-bridge-plugins` | NB2 v1.1, Rust and TypeScript clients, CLI and issuer tools | `main` |
+| `ristik/aggregator-go` | Token state commitments and signed UTB history | `integration/enshrined-evm` |
+| `ristik/state-transition-sdk-{js,rust,java}` | SDK 4.0 clients verify certificates by epoch and weight | `integration/enshrined-evm` |
+| `ristik/bft-go-base` | Shared Go types and trust-base codecs | `integration/enshrined-evm` |
+| `ristik/unicity-pos-demo` | Browser wallet, PoS visualizer and slides | `main` |
+| `unicitynetwork/unicity-bridge` | External EVM bridge, vault and return prover | `main` |
 
-Forks keep `main` as the upstream-sync branch. UTB v2 is merged upstream (bft-go-base#20; aggregator-go#273, sdk-js#206, sdk-rust#73, sdk-java#101; unicity-ids#11).
+Regen12 uses [package d8c5ea343](https://github.com/ristik/bft-core/tree/d8c5ea343/deploy/testnet) and [runtime 9384285ba](https://github.com/ristik/bft-core/tree/9384285ba). The [manifest](https://pos.staging.unicity.network/release/manifest.json) identifies the deployed revisions.
 
 ---
 
 ## ureth block: protocol-specific prefix
 
-1. registry `open` → 2. registry `finalize` → 3. EIP-4788 hook → 4. control-record import → 5. **VR and PoS hooks** (reconcile records, governance, **election**) → 6. user transactions
+1. `SealRegistry.open` → 2. `importRootRecords` → 3. `finalize` → 4. EIP-4788 call → 5. registry and policy hooks, including elections → 6. user transactions
 
-- Prefix failure ⇒ invalid block. System gas is reserved, not charged.
-- **SealRegistry** `0xff…02`: contract-visible root authority, **any-age** (every epoch's committee kept forever).
-- **ValidatorRegistry** `0xff…03`: the election module runs **contained**, with gas caps at both layers and no reentrancy, so a failing module can't stall the chain. Native repair takes over if it stops producing.
-- Precompiles (reusable Unicity validation only):
-  - `0x0100` UC batch check (1..16 claims)
-  - `0x0102` aggregator SMT membership
-  - `0x0104` token-history kernel
-  - `0x0105` (composed bridge redemption) **removed**: bridge v2 verifies in EVM bytecode on top of these.
-- The block execution revision is committed into the B1 profile and network identity, so a node with different rules is refused rather than forking silently.
+- A mandatory call failure invalidates the block. System calls have a separate gas reserve.
+- **SealRegistry** `0xff…02` imports certified progress, time and control records. It retains historical committee entries for verification.
+- **ValidatorRegistry** `0xff…03` caps module calls and can mark a module as faulty. Repair still requires a viable committee and quorum.
+- The EVM provides three Unicity precompiles.
+  - `0x0100` verifies batches of 1–16 UC claims.
+  - `0x0102` checks membership in the aggregator’s sparse Merkle tree.
+  - `0x0104` checks token history. NB2 combines these checks in contract code.
+- The execution profile and activation schedule determine the rules a node must support.
 
 ---
 
 ## One registry, pluggable election modules
 
 ```
-          FoundationMultisig (3-of-5) ──queue → delay → execute──┐  (bounded parameters, live config, upgrades)
-                                                                 ▼
-  validator ─ register / bond / retire ─▶ ValidatorRegistry ── module pointer ──▶ PoS module  (StakeCustody, ElectionPolicy, …)
-                                          │  identities, bindings          ╲ ─ ─▶ PoaElection (intermediate mode)
-                                          │  live config, schedule
-                                          ▼ output at the epoch boundary
-                                 roots: admit → handoff → new UTB entry
+    FoundationMultisig (3 of 5) ── queue → delay → execute ┐
+                                                           ▼
+  Operator ── register and bind keys ──▶ ValidatorRegistry ──▶ PosElectionAdapter → PoS
+      │                                  │                ╲──▶ PoaElection
+      └── bond or retire ─▶ StakeCustody │
+                                         ▼ certified output
+                      Consensus validators → handoff → signed UTB entry
 ```
 
-- **The target is PoS**: stake elects the committee, and the nodes do the handoff themselves from chain state.
-- **PoA is a special case** of the same machinery: the Foundation admits members instead of stake electing them (see the PoA slide).
-- **Switching modes** is one governed pointer change, with no root or node change. Later modes, such as a hybrid, are new modules behind the same interface.
-- **Single-boundary rule**: every change takes effect at exactly one epoch boundary, read from certified EVM state. Safety holds unconditionally under > 2/3 honest weight; liveness under a hostile network is best effort.
+- **PoS runs on regen12.** Stake determines eligibility and rank. The registry publishes the proposed assignment from the members’ standing consent.
+- **PoA** uses the same registry and handoff with Foundation admission.
+- **Changing modules** requires governance and a compatible module that can accept the existing assignment. A live PoA-to-PoS switch remains open ([#1165](https://github.com/ristik/bft-core/issues/1165)).
+- A registry result proposes a change. The outgoing committee retains authority until the verified switch.
 
 ---
 
@@ -169,27 +169,27 @@ Forks keep `main` as the upstream-sync branch. UTB v2 is merged upstream (bft-go
 
 | Contract | Role |
 |---|---|
-| **StakeCustody** | identities, roles, bond **lots**, key history, exposures, maturity, claims; the registry's liability holder |
-| **ElectionPolicy** | live index, EVM-key binding, election, candidate J + recovery K, PoPs |
-| **Evidence** | root equivocation and post-term seal evidence, holds, capped penalties |
-| **GovernanceParams** | bounded, prospective parameter changes with a timelock (authority: the multisig) |
-| **RewardPool** | separately funded operator rewards (no minting) |
-| **PosElectionAdapter** | maps the PoS election onto the registry's module interface; a lost result invalidates the registry output atomically |
+| **StakeCustody** | Tracks bond lots, assignments and withdrawal rights. Credits matured principal. |
+| **ElectionPolicy** | Selects members with valid consent and delegation, reserves stake and publishes the result. |
+| **Evidence** | Checks conflicting votes and post-term seals, places holds and settles penalties. |
+| **GovernanceParams** | Schedules bounded changes to penalty terms, holds and reward rates after a delay. |
+| **RewardPool** | Pays operator rewards from funds deposited in the pool. |
+| **PosElectionAdapter** | Presents the PoS result to ValidatorRegistry and reports whether it remains valid. |
 
-- Registry ids equal custody StakingIDs; exposure and key-history digests are bound to the registry's address.
-- No proxy, no `delegatecall` upgrade, no admin withdrawal. Only claims move funds out.
+- A validator’s registry ID is its custody `StakingID`. The owner, withdrawal authority and operator payee have distinct rights.
+- Custody and the reward pool pay claims from credited balances. The governor has no withdrawal right over them.
 
 ---
 
 ## PoS: how the committee is elected
 
-- **Weight** = `⌊principal / 100 UCT⌋` per bonded lot. A lot is immutable once bonded.
-- **When:** at the cadence, every N rounds **and** T seconds, both must pass.
-- **Who:** deterministic greedy selection by weight among eligible identities: registered, bonded ≥ the minimum, EVM key bound, not excluded, not retiring.
-- **Churn bounds:** turnover < 1/3, weight distance within the bound and > 2/3 overlap of both committees. If no candidate passes, the incumbents continue.
-- **Recovery slate K:** the backed slate contains the exact incumbents. If candidate J fails to acknowledge, the roots can install K.
-- **Weighted quorum end to end:** root votes `⌊2W/3⌋+1`, EVM certificates `⌊W/2⌋+1`, and the same arithmetic in the B1 precompiles and the SDKs.
-- **Rewards:** RewardPool credits members per committed interval, in proportion to weight, from a funded pool. Nothing is minted.
+- **Weight** starts at `⌊remaining bonded principal / 100 UCT⌋`. If the total exceeds 65,536, the contract rescales voting weights to fit that limit.
+- **Timing** requires both ordinary round progress and certified time. The election records eligible identities, key bindings, stake and payees in a snapshot.
+- **Selection** ranks eligible validators by raw weight, then lower ID. It retains eligible incumbents, fills vacancies and tests higher-ranked replacements.
+- **Continuity** limits turnover and changes in relative weight. Unchanged bindings must carry more than ⅔ of each committee’s weight. If no proposal qualifies, incumbents continue.
+- **Quorums** use the full assigned weight W. Consensus needs `⌊2W/3⌋ + 1`. Matching EVM certification requests need `⌊W/2⌋ + 1`.
+- **Recovery** requires a new handoff by the installed committee J. If the EVM acknowledgement is overdue, J can restore the last acknowledged assignment K.
+- **Rewards** follow assigned weight and come from the funded pool.
 
 ---
 
@@ -197,86 +197,51 @@ Forks keep `main` as the upstream-sync branch. UTB v2 is merged upstream (bft-go
 
 ## PoS: validator lifecycle (Ethereum-familiar)
 
-| Step | Ethereum analogue | Call | What happens |
+| Step | Ethereum analogue | Call | What happens on regen12 |
 |---|---|---|---|
-| 1. keys | — | `ubft validator init` | one key per service: root, EVM, ureth devp2p, operator account |
-| 2. register | — | `StakeCustody.register(rootKey, pop, withdrawal)` | never-reused `StakingID` = registry id; separate owner/withdrawal and root/EVM roles |
-| 3. bind | — | `ElectionPolicy.admitDelegation(...)` | binds the EVM key and operator payee |
-| 4. bond | deposit | `StakeCustody.bond(id)` ≥ 100 UCT | an immutable lot that counts from the next election |
-| 5. activation | activation | `ubft validator pos-publish --own-proof` | publish the possession proof → handoff and **new UTB entry** → verify the activated root and shard epochs, then enroll the authority |
-| 6. rotate | — | `ubft validator rotate` | new node keys or payee, effective at the next boundary |
-| 7. exit | voluntary exit | `requestRetirement(id)` | excluded at the next election; leaves at that boundary |
-| 8. withdraw | withdraw | `mature` → `claim` | after holds and the evidence window, the principal goes to the withdrawal address |
+| 1. Keys | — | `ubft validator init` | Create separate consensus, EVM, network and operator keys. |
+| 2. Register | — | `allocateStandingId` → `offerStandingBinding` | Record the identity, key proofs and standing consent to serve. |
+| 3. Bind | — | `registerStanding` → `admitDelegation` | Open custody with a withdrawal address and authorize the EVM key and operator payee. |
+| 4. Bond | Deposit | `StakeCustody.bond(id)` | Bond at least 100 UCT. A later election can select the identity. |
+| 5. Activate | Activation | Handoff and local checks | Verify the new assignment, synchronize state and confirm signing authority before voting. |
+| 6. Rotate | — | `ubft validator rotate` | Stage an EVM key or payee change. The root key stays fixed. |
+| 7. Exit | Voluntary exit | `requestRetirement(id)` | Keep serving until a successor assignment excludes the validator. |
+| 8. Withdraw | Withdrawal | `mature` → `claim` | Maturity creates credit that the withdrawal authority can claim. |
 
-One `ubft validator apply` run registers the identity and admits the delegation before the first bond (#1323). Members finalize in rank order. The five-member test went from five finalization submissions with four reverts to one submission with zero reverts.
+For a fresh identity, one `ubft validator apply` run completes steps 2–4. The election reuses standing consent ([#1511](https://github.com/ristik/bft-core/issues/1511)).
 
 ---
 
 ## Validator join and leave: sequence
 
-![w:1136 Validator join and retirement sequence across the operator, custody and policy, registry, roots, EVM shard and UTB history](validator-join-leave.svg)
+![w:1136 A registered validator becomes eligible, then selected and active after handoff. Retirement leads through leaving and inactive to credit and payment.](validator-join-leave.svg)
 
-<!-- Speaker: This is the successful path for a fresh identity. `apply` registers in VR and custody,
-binds through `admitDelegation` and then bonds. Each frozen member submits its own possession
-proof. The selected member completes enrollment and advances its authority using proof from its
-local root after verifying the activated root and shard epochs. A retiree keeps serving until
-the excluding boundary is acknowledged and its exposures close. Stop once surviving providers
-hold the recovery evidence. Custody must import HolderRetirement, and the time, progress and
-evidence gates must clear before `validator claim` can mature and pay the withdrawal.
-The first certified block from the successor shard acknowledges the excluding assignment to the roots.
-Sources: https://github.com/ristik/bft-core/blob/619ba54ae/cli/ubft/cmd/validator_pos.go
-https://github.com/ristik/bft-core/blob/619ba54ae/docs/operations/validator-handbook.md
-https://github.com/ristik/bft-core/blob/619ba54ae/deploy/testnet/README.md
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L521-L535 -->
+<!-- Speaker: The operator starts as a follower. A fresh application records proof of key possession and standing consent, opens custody and admits the delegation before bonding.
+The election reserves the selected validator’s collateral. If the proposal fails, custody releases that reservation only after verifying the rejection or cancellation. The validator can qualify again. Other assignments can still hold the lot.
+Readiness declarations from proposed members must meet both the Consensus and EVM weight thresholds. H is the final handoff record. Only a verified handoff and local state and signing checks permit voting. Retained members continue under the new assignment.
+When a validator verifies the switch, it stops signing for the retired assignment in both roles. Keep the node available through acknowledgement and closure and retain the evidence needed by successors. Check that it is safe to stop with the validator exit command.
+Even an applicant that never served needs a verified retirement record before maturity. A claim pays the withdrawal authority’s credit.
+https://github.com/ristik/bft-core/blob/9384285ba/cli/ubft/cmd/validator_pos.go
+https://github.com/ristik/bft-core/blob/9384285ba/deploy/testnet/validator-container/validator.py
+https://github.com/ristik/unicity-pos-contracts/blob/40897069/src/p85/StakeCustody.sol -->
 
 ---
 
 ## Epoch change: state graph
 
-![w:1136 Root and EVM shard states for one assignment-changing handoff, with Prepare, Abort, assignment installation and acknowledgement linking the lanes](epoch-change-states.svg)
+![w:1136 A prepared handoff can lapse or abort. After Freeze it can abort or reach finality. The outgoing committee then endorses the successor entry. Certification of the first successor EVM block acknowledges the assignment.](epoch-change-states.svg)
 
-Since regen8: after F+N (N = 24), an extension of an endorsed attempt must carry Abort. Any leader orders it.
+Order the handoff record H within **24 rounds of Freeze** or abort on the next proposal.
 
-<!-- Speaker: Follow one handoff that changes the EVM assignment. E and E+1 are relative to each lane.
-
-Prepare binds the last certified EVM parent and pauses certification immediately. The old root quorum
-endorses that parent. Freeze keeps it locked. A Prepare with no Freeze lapses after 24 rounds.
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L344-L388
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L888-L907
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/vr_handoff.go#L792-L827
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/control_records.go#L135-L145
-
-When the old quorum commits an explicit Abort before H, epoch E resumes and can later Prepare a fresh
-attempt. The stored phase is `aborted` until the next attempt. Since bft-core #1398 (live from regen8),
-H can be ordered through F+N inclusive (N = 24), with F the Freeze round. An endorsed extension starting at
-F+N+1 must carry Abort, which any leader builds from the authenticated parent, so a lost Freeze candidate
-cannot stall the handoff. Finality still requires the old quorum.
-https://github.com/ristik/bft-core/pull/1398
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/control_records.go#L264-L298
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/handoff_operator.go#L1252-L1298
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/design/d4-epoch-handoff-state-machine.md#L21-L45
-
-The certificate that finalizes H carries the signed successor UTB entry. At the activation boundary,
-the first successor root block installs the verified assignment and starts control in `idle`.
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/utb_source.go#L82-L106
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L251-L275
-
-The shard installs the verified configuration and transition for ureth. A joiner obtains the verified
-configuration from its paired root, completes enrollment and verifies the activated epoch pair in the
-authority. An incumbent advances its existing scope. Both use a fresh session for successor signing.
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/cli/ubft/cmd/shard_node_q3.go#L162-L218
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/cli/ubft/cmd/shard_node_run.go#L1512-L1538
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/cli/ubft/cmd/signing_authority.go#L581-L632
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/shardnode/authoritysigner.go#L143-L153
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/operations/validator-handbook.md#L554-L591
-
-Certification of the acknowledgement-only child of the frozen parent records the shard's ack at
-the roots. A retiree keeps serving while exclusion is pending. After the acknowledged exclusion,
-wait for closure and make sure surviving providers hold the recovery evidence before stopping.
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/design/h3-evm-assignment.md#L32-L39
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/rootchain/consensus/storage/block_executor.go#L521-L535
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/design/pos-architecture.md#L120-L122
-https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e/docs/operations/validator-handbook.md#L759-L766 -->
+<!-- Speaker: The outgoing committee verifies the registry output and readiness declarations against both proposed weight thresholds. Prepare fixes the last certified EVM parent and pauses EVM certification. Other shards may continue. Freeze records the outgoing quorum’s endorsement of the proposal and parent.
+A Prepare lapses if Freeze misses its window. Before H, either prepared or endorsed attempts may be cancelled by a committed Abort. Expiry after Freeze requires the next extension to carry Abort. A lapse or committed Abort resumes certification in the same epoch and creates no trust-base entry.
+The deadline applies to ordering H. Finality can come later. Only after finality does the outgoing quorum sign the successor UTB entry, which commits to the terminal root and EVM checkpoint. The switch requires both proofs. A verified switch ends the old signing duties even if acknowledgement is delayed.
+The new EVM Engine API protocol adapters use their EVM Execution nodes to extend the frozen parent. Consensus certification of that block acknowledges the assignment. If it is still missing after 240 progress units on regen12, the current committee can initiate a separate recovery handoff to the previously acknowledged assignment.
+https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/control_records.go
+https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/handoff_expiry.go
+https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/utb_binding.go
+https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/block_executor.go
+https://github.com/ristik/bft-core/blob/9384285ba/docs/operations/validator-handbook.md#automatic-recovery-to-the-previous-committee -->
 
 ---
 
@@ -284,101 +249,79 @@ https://github.com/ristik/bft-core/blob/183a73484ce90052c2f015e12e10b1ea62f02d1e
 
 ## PoS: slashing and parking
 
-- **Equivocation.** A root key signs two distinct votes for the same `(epoch, round)`.
-- **Post-term seal (#1297).** An old-committee signer is chargeable for an epoch `e` quorum seal at or after the successor's start round that commits a different root from the authenticated handoff root. H's own commit and late honest repeats of its root are exempt.
-- **Post-term evidence.** Anyone can submit the seal and signatures from more than ⅔ of the old committee's weight, including the charged signer. `Evidence` checks the installed lineage and epoch closure. Each statement and signer can be charged once.
-- **Shared penalty.** Both offences use `Evidence` and exclude the offender from future elections. The genesis default is 1% of exposed principal per offence, with a 5% lifetime cap per lot. The reporter gets 10% of the debit up to 1 UCT. The remainder goes to treasury.
-- **Retirement lock (#1298).** Stake stays locked through reporting and settlement. The UC-time floor is **15 days** in production (14 days + 12 h reporting, then 12 h settlement) and **1 hour** on the resettable testnet.
+- **Equivocation.** A Consensus validator signs two distinct votes for the same epoch and round.
+- **Post-term seal** ([#1297](https://github.com/ristik/bft-core/issues/1297)). An outgoing signer is liable for a quorum seal of the old epoch that commits a different root at or after the successor’s start round. Repeating the authenticated terminal root is exempt.
+- **Reporting.** Anyone can submit evidence. For a post-term seal, the signatures must include the accused key and exceed ⅔ of the old committee’s weight. `Evidence` verifies the assignment and closure and prevents duplicate charges.
+- **Penalty.** Both offences exclude the identity from future ordinary selection. On regen12 the penalty is 1% of the exposed lots’ initial principal per offence, capped at 5% per lot over its lifetime. The reporter receives 10% of the debit up to 1 UCT per case. The treasury receives the rest.
+- **Retirement.** Custody checks verified retirement, closed exposures, reporting deadlines, holds and settlement before maturity. The production stake-locking period remains open pending final tokenomics.
 
-**Parking** lasts `2 × LIFETIME` with stake intact. Missing handoff proofs park elected joiners after expiry (#1303). Parking an incumbent requires the old committee's quorum to certify the miss (#1319).
+**Parking** for missing election proofs belongs to the earlier PoS mechanism. Regen12 reuses standing consent and skips that check. It does not slash for downtime or EVM signing offences.
 
-**Outside the prototype.** Delegated stake, downtime or absence slashing, jailing, a forced-inclusion inbox, and EVM-domain evidence.
-
-<!-- Speaker: The post-term charge uses the seal's commit round, including equality at the
-successor start, and a committed root different from the applied Closure's terminal root.
-The verifier checks installed consecutive epochs and the successor's activation binding.
-The signature subset must have distinct members with weight at least floor(2 * totalWeight / 3) + 1.
-Changing the subset or reporter leaves the offence ID unchanged. Both cases use the same holds,
-settlement and historical lot caps. The active trust base governs until the handoff.
-The post-term reporting clock starts when the closed term is anchored on chain. Reports remain admissible
-while either the progress deadline or the UC-time deadline is still open. Maturity also requires
-retirement import, closed exposures, the round gates and settlement of accepted evidence.
-The report window includes time for inclusion. Contract bounds are 1,800–1,252,800 UC seconds for
-reporting and 1,800–43,200 for settlement. The time floor must cover their sum. The penalty defaults
-are 100 bps, 500 bps lifetime per lot and 1,000 bps bounty, capped at 1 UCT per case.
-EVM-domain evidence submissions revert with EvmEvidenceUndefined.
-
-https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/Evidence.sol#L474-L545
-https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/Evidence.sol#L349-L370
-https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/src/p85/StakeCustody.sol#L600-L668
-https://github.com/ristik/unicity-pos-contracts/blob/f22b522d95668e2133d2d35341c8ea63fab2b3aa/script/VRPosGenesis.s.sol#L238-L248
-https://github.com/ristik/unicity-pos-contracts/blob/c02b8af9f9d19ec72dc3bc7138b76fcb437d038d/script/P85ReportProfile.sol#L4-L23
-https://github.com/ristik/unicity-pos-contracts/blob/c02b8af9f9d19ec72dc3bc7138b76fcb437d038d/src/p85/PolicyBounds.sol#L20-L49
-https://github.com/ristik/unicity-pos-contracts/blob/9da828205924281a106352b815af219e22d478e3/test/p85/RetirementWindow.t.sol
-https://github.com/ristik/bft-core/blob/0ec2ffcfb7da3c2541c983be050f20e43d2ddaa7/docs/design/d5-accountability-retirement-inbox.md
-https://github.com/ristik/ureth/blob/00c059e80212d05a8a439a8fe7b3ab249158ee39/crates/unicity/execution/README.md#L5-L8 -->
+<!-- Speaker: A report must execute on chain. Post-term reporting remains open while either the progress or the certified-time window is open. Accepted cases hold the affected lots until settlement.
+https://github.com/ristik/unicity-pos-contracts/blob/40897069/src/p85/Evidence.sol
+https://github.com/ristik/unicity-pos-contracts/blob/40897069/src/p85/StakeCustody.sol
+https://github.com/ristik/unicity-pos-contracts/blob/40897069/script/VRPosGenesis.s.sol
+https://github.com/ristik/unicity-pos-contracts/blob/40897069/src/vr/pos/PosElectionAdapter.sol -->
 
 ---
 
-## Meta-parameters (dev defaults)
+## Meta-parameters (regen12)
 
-| | testnet | production example |
+| Parameter | Testnet setting | Scope |
 |---|---|---|
-| committee | 4 → 5 (prototype N_max 5; registry ceiling 16) | — |
-| bond unit / min bond | 100 UCT | — |
-| election cadence | 3,600 rounds **and** 1,800 s | 100,000 rounds and 1 week |
-| activation lead | 10 root rounds | 2–1,000 |
-| evidence window / holds | 1,000 / 2,000 rounds | |
-| post-term report window | 1,800 UC seconds | 1,252,800 UC seconds |
-| settlement margin | 1,800 UC seconds | 43,200 UC seconds |
-| UC-time floor before maturity | 3,600 s (1 h) | 1,296,000 s (15 days) |
-| governance delay | 2,000 rounds and 3,600 s | |
-| rewards | 1 UCT / 1,000 rounds | pool 10,000 UCT |
+| Committee | 4 / 5 / 16 | Minimum / target / maximum |
+| Bond unit and minimum | 100 UCT | One lot per identity generation |
+| Election cadence | 1,334 rounds **and** 1,200 s | Ordinary progress and certified time |
+| Activation | 8 rounds after the later of H and the deadline for Freeze | First successor round |
+| Evidence windows / holds | 1,000 / 2,000 progress units | Separate deadlines apply to each exposure |
+| Recovery proposal | 240 progress units after H | If EVM acknowledgement is outstanding |
+| Governance delay | 2,000 rounds **and** 3,600 s | Registry and PoS policy changes |
+| Rewards | 1 UCT per 1,000 progress units | 10,000 UCT initial pool |
 
-The report window and settlement margin are fixed at deployment. `GovernanceParams` timelocks changes to policy.
+**Production stake-locking terms remain open** pending final tokenomics.
 
 ---
 
 ## What the Foundation manages
 
-Every action is a **multisig proposal → queued change → public delay → execute**, cancellable while queued, and takes effect at an epoch boundary.
+Three of five signers authorize registry proposals. Anyone can execute them after both delays. The governor can cancel a change until it is bound to a registry output.
 
 | Area | Change | Under PoS | Under PoA |
 |---|---|---|---|
-| **Membership** | admit · confirm exit · force-remove | no: stake elects | **yes** |
-| **Economics** | bounded PoS parameters, reward pool funding | yes | — |
-| **Committee size** | min / target / max members | yes | yes |
-| **Fees** | base-fee floor, change rate, fee collector | yes | yes |
-| **Partitions** | add a partition · update its parameters | yes | yes |
-| **Aggregators** | replace a shard's aggregator set | yes | yes |
-| **Upgrades** | schedule a rule activation at a root epoch and time | yes | yes |
-| **Mode** | switch the election module · replace the governor | yes | yes |
+| **Membership** | Admission and exit | Stake election, owner retirement | Foundation approval |
+| **Economics** | Bounded penalty, hold and reward policies | Yes | — |
+| **Committee** | Size limits and requests for forced removal | Yes | Yes |
+| **Fees** | Base-fee floor, adjustment denominator and collector | Yes | Yes |
+| **Partitions** | Add a partition or update its parameters | Yes | Yes |
+| **Aggregators** | Replace a shard’s aggregator set | Yes | Yes |
+| **Upgrades** | Schedule a supported rule by epoch and time | Yes | Yes |
+| **Governance** | Replace the governor or select a compatible module | Yes | Yes |
 
-**Cannot:** move stake, rewards or bridge funds; slash; edit a trust base; skip the delay; or change the chain ID, B1 profile or continuity parameters (those need a new generation). There is no emergency guardian.
+The multisig cannot spend stake or bridge funds, slash validators or rewrite signed UTB history.
 
-Also run by the Foundation at launch: the public gateway, the faucet, the aggregator and the release bundles.
+<!-- Speaker: The governor can queue a forced removal under either module. Continuity and feasibility checks still apply. The registry records a forced removal only when the proposed committee omits that identity. Module actions can execute after the delays. Membership changes require a handoff. Anyone can fund RewardPool. -->
 
 ---
 
 <!-- _class: small -->
 
-## PoA: the intermediate mode (a special case of PoS)
+## PoA: the intermediate mode
 
-Same registry, same handoff, same nodes. Only the **election module** differs: **`PoaElection`** has unit weights, and the Foundation's admission replaces stake.
+**`PoaElection`** uses the registry and handoff protocol with Foundation admission. The public testnet runs PoS.
 
 | | PoS | PoA |
 |---|---|---|
-| Who decides membership | stake (election) | Foundation multisig: `Admit`, `ConfirmExit`, `ForceRemove` |
-| Join | register, delegate, bond in one `apply` | `ubft validator apply` → `Admit` + delay (2,000 rounds and 3,600 s) |
-| Exit / withdraw | `requestRetirement` → `mature` → `claim` | `ubft validator exit` → `ConfirmExit`; nothing to withdraw |
-| Weights | `⌊principal/100 UCT⌋` | 1 each |
+| Membership | Stake election subject to continuity | Foundation multisig |
+| Join | Register, admit delegation and bond in one `apply` run | `ubft validator apply` → delayed `Admit` → election |
+| Exit | `requestRetirement` → maturity → claim | `ubft validator exit` → `ConfirmExit` → handoff |
+| Weights | Based on remaining stake | One per member in a PoA deployment |
 
-- **States:** None → Applied → Admitted → Joining → Active → ExitRequested → Removing → Leaving → Exited. A parked joiner can retry after `PARK_PERIOD` or with `rejoin`.
-- **Election:** records are current, no output is open, the epoch gap has passed and a join, removal, key binding or force-remove is pending.
-- **Composition:** PoS churn rules apply. The search tests up to 6 changes (64 trials). A feasible overdue force-remove is mandatory. An equal-weight removal needs at least 5 members.
-- **Tooling:** `ubft validator` for operators and `ubft governance` for the offline multisig signers.
-- **Measured (2026-11-19):** after admission, the joiner restored from an incumbent archive in 74 s. Handoff installed five members at epoch 2. All 29 checks passed with no operator action after `apply`.
-- **Transition to PoS:** one election module switch, <span class="plan">planned as VT-17</span>.
+- **Typical path** · Applied → Admitted → Joining → Active → ExitRequested → Removing → Leaving → Exited. A parked applicant can wait for `PARK_PERIOD` or use `rejoin`.
+- **Election** requires current records, no open output, enough progress since the last boundary and pending work.
+- **Composition** tests up to six changes in at most 64 trials. Continuity limits apply. The oldest feasible overdue forced removal must be included.
+- **Tooling** includes `ubft validator` for operators and `ubft governance` for multisig signers.
+- **Recovery** restored the original committee at epoch 3 in a private PoA run ([#1226](https://github.com/ristik/bft-core/issues/1226)).
+- **Transition to PoS** remains open under [VT-17](https://github.com/ristik/bft-core/issues/1165). The current PoS adapter declines attachment to an existing registry.
 
 ---
 
@@ -386,52 +329,51 @@ Same registry, same handoff, same nodes. Only the **election module** differs: *
 
 ## Running a validator with Docker
 
-Use a Linux amd64 Docker host with a reachable IPv4 address. Open or forward **TCP 27652** for root P2P and **TCP 29252** for shard P2P. Execution and operator RPCs stay on loopback.
+Use a Linux amd64 Docker host with a reachable IPv4 address. Forward **TCP 27652** for consensus and **TCP 29252** for the EVM shard. Keep execution and operator RPCs on loopback.
 
-Verify and load the image. Run `ubft-validator init` with your public announce address. Start its `authority` and `run` roles in separate containers sharing one volume. Fund the printed payee with **100 UCT plus gas**.
+Verify and load the release image. Run `ubft-validator init` with your public address. Start `authority` and `run` in separate containers sharing one volume. Fund the payee with **100 test UCT plus gas**.
 
 ```sh
 docker exec unicity-node ubft-validator join --yes
 docker exec unicity-node ubft-validator status
 ```
 
-- **Public P2P and permissionless handoff.** Each validator submits its own proof. Members finalize and publish in rank order, with later ranks stepping in if needed. Each node verifies activation from its own synced root.
-- **Authority loss.** For a bonded PoS identity with a surviving root key, use `ubft-validator recover` (#1286). Confirm the registry binding first. The fresh authority verifies its staking pin against its own execution client before signing the delegation (#1328). [Recovery procedure](https://github.com/ristik/bft-core/blob/integration/enshrined-evm/docs/operations/validator-handbook.md#authority-loss)
-- **Operator resources.** The public release provides the image, verified seed and public peer lists. The handbook covers upgrades and retirement. [Demo commands](https://github.com/ristik/unicity-pos-demo/blob/main/demo/add-validator.md)
+- **Snapshot startup.** Use `init` with `--seed-url` and an independently verified `--utb-genesis-id`. A validator can vote after verified restore, catch-up, activation and signing checks. A seatless follower runs without signing. [Checkpoint catalog](https://pos.staging.unicity.network/release/checkpoints/index.json)
+- **Authority loss.** With a surviving root key and signing history, follow the [recovery procedure](https://github.com/ristik/bft-core/blob/9384285ba/docs/operations/validator-handbook.md#authority-loss). Authority recovery requires a fresh replay slot. The container refuses `recover` on a checkpoint volume.
+- **Retirement.** Keep both containers available until the [safe-stop checks](https://github.com/ristik/bft-core/blob/9384285ba/docs/operations/validator-handbook.md#6-exit-and-retire) pass. Never reuse a testnet root key after a reset. [Demo commands](https://github.com/ristik/unicity-pos-demo/blob/main/demo/add-validator.md)
 
 ---
 
 ## NB2 v1.1 · UCT ⇄ Unicity token
 
-1. **Deposit** UCT in the immutable vault. The token identity is bound to a wallet secret.
-2. **Mint** an ordinary Unicity token whose mint reason embeds the **receipt proof** of the deposit (EVM UC + header + receipt-trie path).
-3. **Transfer** as an ordinary token, or **split**. Nothing touches the EVM.
-4. **Burn** a whole part, naming the EVM recipient and a segment index.
-5. **Redeem** the ordinary route if it fits. An oversized return continues in bounded transactions against the same lineage commitment, advances certified gap proofs and settles with **`redeemRecovered`**. The vault pays directly.
+1. **Deposit** UCT in the vault. The deposit binds the first owner and a wallet secret.
+2. **Mint** a Unicity token. Its backing proof includes the EVM UC, block header and receipt-trie path. The wallet checks the child block’s commitment to that certificate.
+3. **Transfer or split** through certified token state transitions without an EVM transaction.
+4. **Burn** one whole part, specifying the EVM recipient and starting segment.
+5. **Redeem** directly when the proof fits. For larger claims, the payer supplies history and proofs of non-payment in bounded calls, then calls `redeemRecovered`. The vault pays the named recipient.
 
-- The receiver verifies **locally** with its held UTB history and B1 checkpoint. When either is too old for a certificate, the wallet refreshes it. Each UTB successor is checked against its predecessor. **Old tokens still verify after validator rotation.**
-- No bridge database, indexer or relayer: payments are sealed into segments of K = 64, and the wallet builds its proofs from public logs.
-- Before burning, **preflight** prices the ordinary and continuation routes against the release limits and the payer budget. Progress receipts let an interrupted payer resume.
+- **Verification across epochs** uses the signed UTB entries for the certificates’ own epochs. The wallet uses the paired RPC to identify the canonical child block.
+- **Payment history** comes from public logs. The vault checks that the claim is unpaid.
+- **Before burning**, the wallet checks proof size, fees and payer funding. Keep the private backup and journal to resume an interrupted return.
 
 ---
 
 ## ERC20 over the native bridge
 
-**Implemented and qualified with private test value. Public testnet use is off by owner decision.**
+**Regen12 publishes issuer profiles for `FixedSupplyToken` and `CappedMintToken`.** The release authorizes test value only.
 
-1. **List.** Anyone can activate a token contract at the pinned factory, which deploys one immutable vault per token per generation. Chain ID, token address and authenticated execution genesis determine the asset, coin and type IDs.
-2. **Lock and mint.** Approve the vault and lock ERC20. A certified receipt proves the vault's measured credit, which is the amount minted into a Unicity token.
-3. **Transfer and split.** Owners sign spends off-chain. Every split preserves the parent's exact amount and asset.
-4. **Burn and pay.** The certified burn fixes the recipient and amount. Any payer can submit the proof. The vault verifies it and pays that recipient in the original ERC20.
+1. **Activate.** The factory deploys a vault and recovery contract for the token. The wallet checks the deployment and activation receipts against the network profile.
+2. **Lock and mint.** Approve the vault and deposit ERC20. The wallet mints a Unicity token for the vault’s measured credit, proved by a certified receipt.
+3. **Transfer and split.** Owners authorize spends. Each split preserves the asset and divides the parent’s full amount among its outputs.
+4. **Burn and pay.** The certified burn fixes the amount and recipient. A payer submits the proof. The vault releases the original ERC20 to the recipient.
 
-Root quorums certify execution and aggregators certify single spends. Exact splits bound payouts by the funded mint. Ordinary and recovered payouts share replay protection, so a burned part can pay at most once.
+The Consensus Layer certifies EVM state and aggregator commitments. The vault checks that the return is backed and unpaid. Both redemption routes share the same payment history.
 
-<!-- Speaker: The factory pins the templates and emits the token/vault/recovery binding. Wallets
-verify the activation and deposit receipts and the deployment domain. Token metadata is for display.
-The vault's liability is credited deposits less successful payouts. Its backing checks depend on
-truthful token balance reporting. The wallet holder authorizes spends and chooses the burn recipient.
-Sources: https://github.com/ristik/unicity-pos-contracts/tree/f22b522/src/nb2/erc20
-https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/docs/nb2-wallet-guide.md -->
+<!-- Speaker: An issuer can deploy a supported template and activate it through the factory. The wallet checks the code and deployment domain. Token metadata is for display.
+https://pos.staging.unicity.network/release/issuer-network.json
+https://pos.staging.unicity.network/release/issuer-network-batches.json
+https://github.com/ristik/unicity-pos-contracts/tree/e54a0225/src/nb2/erc20
+https://github.com/ristik/native-bridge-plugins/blob/72fda6d0/docs/nb2-issuer-guide.md -->
 
 ---
 
@@ -439,31 +381,24 @@ https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/docs/nb2-wallet-gui
 
 ## ERC20 · issuer and wallet integration
 
-- **Token contract.** Activation requires no issuer action or bridge hook. The vault accepts successful transfers that return `true` or no data. A deposit fee is allowed if the net credit meets `minCredit` and the debit stays within the request. Payout taxes fail the exact balance checks. Rebasing is unsupported, and insufficient backing blocks deposits and payouts.
-- **Receipt rule (#1355).** Regen9 enforces a **4,083 B** canonical receipt limit from genesis for transactions that emit a protected bridge event. All logs count. Before burn, the wallet requires a release-pinned payout log policy and refuses an oversized sealing payout. A separate remedy for unrestricted host chains remains open.
-- **One-operation class.** Private replays tested one lineage operation per recovery Run. #1349 and #1351 measured proof size, gas, backlog and payer funding. The class remains a candidate. The release's `fundingQualified` flag is `false`.
+- **Token contract.** For either issuer template the wallet requires `minCredit` to equal the requested amount. The vault measures the credit and checks the sender’s debit. Payout requires the exact vault debit and recipient credit.
+- **Receipt rule v2.** A transaction emitting a protected bridge event must fit its entire canonical receipt in **4,083 bytes**, including other logs. The factory registers each new vault and recovery contract for this rule. Before burning, the wallet checks the allowed payout logs.
+- **Recovery profiles.** The [single-operation profile](https://pos.staging.unicity.network/release/issuer-network.json) covers one history operation per `Run`. The [batch profile](https://pos.staging.unicity.network/release/issuer-network-batches.json) measures up to 16. Both use recovery settlement with zero ordinary attempts. Proof size and payer funding can lower capacity.
 
 ```ts
-const bridge = await NativeBridgeV2.open(erc20Options); // includes the pinned activation
-const { intent } = await bridge.planDeposit(requested, ownerKey, minCredit);
-await bridge.submitDeposit(intent, evmSigner);         // sets the exact allowance and locks
+const bridge = await NativeBridgeV2.open(erc20Options); // includes the verified activation and profile
+const { intent } = await bridge.planDeposit(requested, ownerKey, requested); // exact credit
+await bridge.submitDeposit(intent, evmSigner);          // sets the allowance and deposits the tokens
 await bridge.collectDepositProof(intent);
 const token = await bridge.mint(intent);
 const r = await bridge.planReturn(token, recipient, payer, { admission });
 await bridge.burn(r.returnId, owner, admission, recipient);
 ```
 
-<!-- Speaker: The issuer can activate a token but any user can do so too. Upgrades or blocklists
-can make a token unpayable after activation. One-operation means one certified lineage operation
-per recovery Run, not one EVM transaction for the whole return. #1349/#1351 measured specific
-private shapes and windows. They did not approve a public funding envelope. The receipt rule is
-merged in ureth and enabled by a generation's execution profile.
-Sources: https://github.com/ristik/unicity-pos-contracts/blob/f22b522/src/nb2/erc20/ERC20BridgeVault.sol
-https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/packages/native-bridge-plugin/src/nb2/bridge.ts
-https://github.com/ristik/native-bridge-plugins/blob/c06d1f0/protocol/release-erc20-calibration.json
-https://github.com/ristik/bft-core/issues/1349
-https://github.com/ristik/bft-core/pull/1351
-https://github.com/ristik/ureth/pull/125 -->
+<!-- Speaker: The issuer CLI checks the measured recovery path before a new burn. The payer still needs test UCT for EVM gas. The unrestricted host-chain receipt design remains open under bft-core #1412.
+https://github.com/ristik/unicity-pos-contracts/blob/e54a0225/src/nb2/erc20/ERC20BridgeVault.sol
+https://github.com/ristik/native-bridge-plugins/blob/72fda6d0/packages/native-bridge-plugin/src/nb2/bridge.ts
+https://github.com/ristik/ureth/blob/28fdd458/crates/unicity/execution/src/bridge_receipts.rs -->
 
 ---
 
@@ -474,24 +409,24 @@ https://github.com/ristik/ureth/pull/125 -->
 ```ts
 import { NativeBridgeV2, deriveBridgeKey, HttpJsonRpc, SdkAggregator } from '@unicitylabs/native-bridge-plugin/nb2';
 
+const aggregatorUrl = new URL('/aggregator', network.rpc_url).href;
 const bridge = await NativeBridgeV2.open({
-  pins, trust,                                   // authenticated release and B1 origin, pinned UTB history
-  rpc: new HttpJsonRpc(gatewayUrl), aggregator: new SdkAggregator(`${gatewayUrl}/aggregator`),
-  journal: store, bridgeKey: deriveBridgeKey(seed), backup, refreshTrust,
-});                                              // checks chain ID, the vault's config and code hash
+  pins, trust,                                   // verified deployment and signed UTB history
+  rpc: new HttpJsonRpc(network.rpc_url), aggregator: new SdkAggregator(aggregatorUrl),
+  journal: store, bridgeKey: deriveBridgeKey(seed), backup, refreshTrust, trustFreshnessMs: 900_000,
+});
 
-const plan  = await bridge.planDeposit(100n, ownerKey);   await bridge.submitDeposit(plan.intent, evmSigner);
-await bridge.collectDepositProof(plan.intent);            const token = await bridge.mint(plan.intent);
+const plan = await bridge.planDeposit(100n, ownerKey);   await bridge.submitDeposit(plan.intent, evmSigner);
+await bridge.collectDepositProof(plan.intent);           const token = await bridge.mint(plan.intent);
 const parts = await bridge.split(token, owner, [{ ownerKey, amount: 60n }, { ownerKey, amount: 40n }]);
-const r     = await bridge.planReturn(parts[1], evmRecipient, payer, { admission });   // preflight: refuses before burning
-await bridge.burn(r.returnId, owner, admission, evmRecipient);  // durable private backup before certification
+const r = await bridge.planReturn(parts[1], evmRecipient, payer, { admission });
+await bridge.burn(r.returnId, owner, admission, evmRecipient);
 ```
 
-- **Deployment trust:** the operator’s HTTPS download channel supplies the digest-pinned release and moving B1 checkpoint (`/release/nb2-origin.json`, #1283). The wallet verifies chain evidence from JSON-RPC and the aggregator.
-- **Crash-safe by design:** every step is journaled (`putIf` compare-and-swap) and resumes after a crash, never repeating an irreversible action. You persist the seed backup, the journal and the tokens. Everything else is rebuilt.
-- **Limits:** use the release’s calibrated gas, encoded bytes, fee and history bounds. Use the reference wallet’s packet runner for continuation.
-- **Trust across epochs:** SDK 4.0 `TrustBaseHistory`, pinned by the genesis entry ID, verifies any epoch's certificates offline, whoever the stake elected then.
-- **Docs:** `docs/nb2-wallet-guide.md` and a reference CLI wallet (`wallet/nb2-wallet.ts`) that CI runs on every lane.
+- **Deployment.** Verify the [release](https://pos.staging.unicity.network/release/nb2-release.json) and genesis entry ID. Use the [network API](https://pos.staging.unicity.network/api/network) for the scoped RPC and `/aggregator` on the same host. The example uses base units.
+- **Recovery.** Persist the seed, intent counter, journal, tokens and private return backup. Reconcile pending receipts before resubmitting. The payer policy must cover the measured route.
+- **Trust.** Refresh signed history on startup, after 15 minutes or for a missing epoch. Check the epoch interval and weighted quorum. The paired RPC supplies the canonical child for mint and receipt checks.
+- **References.** [Wallet guide](https://github.com/ristik/native-bridge-plugins/blob/72fda6d0/docs/nb2-wallet-guide.md) · [CLI wallet](https://github.com/ristik/native-bridge-plugins/blob/72fda6d0/wallet/nb2-wallet.ts). Use the [regen12 wallet inventory](https://pos.staging.unicity.network/release/wallet/index.json) in place of the older example pins.
 
 ---
 
@@ -499,16 +434,16 @@ await bridge.burn(r.returnId, owner, admission, evmRecipient);  // durable priva
 
 ## Native vs bridging to an external EVM chain
 
-| | Native (enshrined EVM) | External chain (unicity-bridge) |
+| | Native (enshrined EVM) | External EVM chain (unicity-bridge) |
 |---|---|---|
-| Who secures the EVM side | the **same stake-elected validators** | a foreign consensus |
-| Into Unicity | UC + receipt proof, **instant BFT finality** | wait for source finality (Tron ≈ 1 min, Ethereum ≈ 13 min) |
-| Out of Unicity | the EVM **verifies UCs natively** (precompiles + verifier contract) | ZK validity proof, or committee + challenge window |
-| Validator rotation | the registry follows every epoch automatically | allow-list update |
-| Light client | none needed | RPC re-check / zk instead |
-| Relayers | none: the wallet submits | post the proof, fee-gated |
+| Execution authority | Same stake-elected logical validators | Source chain’s own consensus |
+| Into Unicity | Certified EVM receipt and child-block check | Verify the lock event after the configured confirmations |
+| Out of Unicity | Contracts and precompiles verify the return | Vault verifies an SP1 Groth16 batch proof |
+| Validator rotation | Signed UTB history and SealRegistry | Vault administrator updates allowed trust-base hashes |
+| Double payment | Check sealed segments and current payments | Advance the spent-nullifier tree root |
+| Submission | Wallet or another payer submits the evidence | Return service batches burns and relays the proof |
 
-The burn side is final at once on both. The hard part is a weak verifier, and here the verifier is not weak.
+The external bridge targets **EVM chains only**. It uses a BN254 Groth16 proof. The BLS12-381 wrap is deferred pending SP1 support ([unicity-bridge #50](https://github.com/unicitynetwork/unicity-bridge/issues/50)).
 
 ---
 
@@ -516,17 +451,18 @@ The burn side is final at once on both. The hard part is a weak verifier, and he
 
 ## Tested limits (one server, one operator)
 
-| What | Result |
+| Test or configured limit | Result |
 |---|---|
-| **16 / 32 / 64 roots** | all controls pass: progress, rejoin, quorum-minus-one stall, resume (34–38 rounds/min) |
-| **128 roots** | Before the resume fix, 4/7 fresh runs passed. Stalling at quorum−1 held in every run. secp256k1 verification used 81–94% of CPU and timeout traffic was O(n²). [#982 closed](https://github.com/ristik/bft-core/issues/982). |
-| committee ceiling **16** | the #1215 PoS profile uses ordered seats and retains the exact historical bond lot for each seat |
-| PoS election hook (P85) | 5.4 M gas at 16 candidates → 64.6 M at 128 candidates / 32 elected |
-| registry election hook | ≈ 10.0 M gas per election inside a 97.9 M system envelope (measured, pinned at generation) |
-| UC verification | ≈ 124 k gas/UC after repricing; 16-member, 16-sig UC ≈ 217 k |
-| NB2 v1.1 return | ordinary redemption within the calibrated envelope; continuation processes larger lineage and gap proofs in bounded calls |
-| round-time tail | 0.28 % of rounds > 1 s (max 1.86 s); leader rescue < 75 s in 12/12 windows |
-| long runs | `go test -race` over root consensus: clean. Two flakes found by 100–200× loops; one was a real liveness bug (next slide) |
+| **16, 32, 64, 96 and 112 Consensus validators** | All controls passed in the [loopback experiment](https://github.com/ristik/bft-core/issues/982) with a simulated shard. |
+| **128 Consensus validators** | Four of seven baseline runs passed all controls. Certification stopped with 85 online in all seven. Progress with 86 and resumption after restart were unreliable. |
+| 16-seat PoS test | A private deployment acknowledged 16 members and completed recovery ([#1215](https://github.com/ristik/bft-core/issues/1215)). The profile allows 20 live identities and one lot per identity generation. |
+| Unequal weights | In a [private revision 4 run](https://github.com/ristik/bft-core/issues/1511), six members of weight 1 and one of weight 2 formed a committee. Consensus quorum was 6 of 8 by weight. |
+| Registry gas | The [election test](https://github.com/ristik/bft-core/blob/d8c5ea343/deploy/testnet/measurements/vr-hook-pos16-standing-independent.json) required 15,747,848 gas. The [live profile](https://pos.staging.unicity.network/release/b1-profile.json) reserves 19,760,140 for election within 172,948,484 system gas. |
+| NB2 v1.1 return | The [release](https://pos.staging.unicity.network/release/nb2-release.json) limits each call to 24 million gas and 393,216 bytes of calldata. Larger claims may use multiple calls. |
+| Regen12 private test | At two transfers per second, adjacent EVM headers were 8 s apart at both handoffs. All 4,669 acknowledged transfers from the second sender finalized. |
+| Public cutover | A fresh container restored checkpoint 213 and reached finalized block 1,334. A separate seatless follower joined at epoch 3 and followed through epoch 6. |
+
+These measurements cover specific runs. Multi-host timing remains open ([#974](https://github.com/ristik/bft-core/issues/974)).
 
 ---
 
@@ -535,20 +471,17 @@ The burn side is final at once on both. The hard part is a weak verifier, and he
 ## Fixes and improvements on top of upstream
 
 **Correctness and liveness**
-- **Root consensus permanent stall:** `ProcessTc` deleted a block that a late QC still certified. Fixed and **merged upstream** (bft-core#27).
-- **Silent leader (fixed in the pinned build):** a leader that entered its round through a timeout certificate carried by another root's vote never proposed. At exact quorum on lossy links there was no QC for 120 s (#1194, fix #1210).
-- Recovery bound to the committed root, configuration and last responses. Merged upstream: bft-core#48/#50/#51/#46, bft-go-base#19.
-- Fork-only, upstream has the same code path: bare-QC recovery (#660), no second timeout vote after recovery (#583), restart after a TC (#578), monotonic UC seal time (#447/#479), re-send lost certification requests (#666, #1193).
-- EVM shard: 3-of-4 livelock (#728); crash recovery from the archive (#843); paged rejoin (#769); a production race (#1191).
+- **Upstream BFT Core** retained the block of a timed-out round ([#27](https://github.com/unicitynetwork/bft-core/pull/27)), checked recovery against committed state, configuration and responses, and tightened certificate checks ([#48](https://github.com/unicitynetwork/bft-core/pull/48), [#50](https://github.com/unicitynetwork/bft-core/pull/50), [#51](https://github.com/unicitynetwork/bft-core/pull/51)).
+- The **PoS integration branch** fixed a leader that failed to propose after receiving a timeout certificate in a vote ([#1210](https://github.com/ristik/bft-core/pull/1210)). Leaders persist proposal decisions across restarts ([#1250](https://github.com/ristik/bft-core/pull/1250)).
+- **Regen12** retries handoff witness reads when the local EVM node has yet to expose the certified block ([#1700](https://github.com/ristik/bft-core/pull/1700)). Checkpoint restore and archive publication fixes cover [#1688](https://github.com/ristik/bft-core/issues/1688) and [#1687](https://github.com/ristik/bft-core/issues/1687).
 
 **Performance and robustness**
-- Verified QC/TC cache: 78–99 % hit rate at 128 roots (#992). Timeout replay cache, 10–40× (#984).
-- UC consolidation made asymptotically cheaper in Go, the aggregator and the SDKs. Merged upstream.
-- Aggregator intake: admitted root peers only, authenticate before liveness, bounded catch-up; 503 + Retry-After. Merged upstream.
+- The integration branch caches verified timeout messages and certificates ([#984](https://github.com/ristik/bft-core/pull/984), [#992](https://github.com/ristik/bft-core/pull/992)). At 128 validators, the certificate cache served 78–99% of checks. The experiment showed no reliable gain in the pass rate.
+- Upstream aggregator-go checks peer admission and authentication before updating liveness, bounds catch-up work and signals capacity overload with HTTP 503 and `Retry-After` ([#246](https://github.com/unicitynetwork/aggregator-go/pull/246), [#262](https://github.com/unicitynetwork/aggregator-go/pull/262)).
 
-**Protocol and format:** Trust Base v2 (merged upstream 2026-11-09 to 11-11), UC consolidation, non-inclusion proofs, strict recoverable secp256k1.
+**Protocol and format** · Upstream BFT Core merged UC consolidation ([#35](https://github.com/unicitynetwork/bft-core/pull/35)). UTB v2 supports weighted verification by signing epoch.
 
-| Upstream PRs | bft-core 22 · bft-go-base 11 · aggregator-go 78 · sdk-js 52 · sdk-rust 51 · sdk-java 15 |
+| Merged UTB v2 changes | [Go types #20](https://github.com/unicitynetwork/bft-go-base/pull/20) · [Aggregator #273](https://github.com/unicitynetwork/aggregator-go/pull/273) · [JS #206](https://github.com/unicitynetwork/state-transition-sdk-js/pull/206) · [Rust #73](https://github.com/unicitynetwork/state-transition-sdk-rust/pull/73) · [Java #101](https://github.com/unicitynetwork/state-transition-sdk-java/pull/101) |
 |---|---|
 
 ---
@@ -559,15 +492,15 @@ The burn side is final at once on both. The hard part is a weak verifier, and he
 
 | Area | Merged or demonstrated | Next | Later |
 |---|---|---|---|
-| **PoS** | public VR/P85 (#1215). Fifth validator joined, exited and reclaimed its bond. Both root offences and the retirement lock merged (#1297/#1298) | — | production economics and audit |
-| **Registry & handoff** | backed recovery slate K (#1221). PoS and PoA recovery proven (#1226) | — | live PoA → PoS switch on one network (VT-17) |
-| **PoA (intermediate)** | PoaElection, multisig, `validator apply/exit/rejoin/rotate` | — | — |
-| **Live config & upgrades** | VR schedules forks (ureth #114, #115). Prague gate closed before activation (#1325) | — | partition retirement (VT-18) |
-| **Operator tooling** | verified seed. Signing authority checks its staking pin against its own execution client (#1222) | — | recoverable key custody |
-| **NB2 v1.1** | public UCT via the HTTPS release and B1 checkpoint (#1283). ERC20 (#1038) qualified with private test value only | real-value qualification. ERC20 disabled on public testnet by owner decision | UTB-verifiable release binding (#1282), mint format (#1257) |
-| **Consensus** | weighted quorum, historical trust, silent-leader and slot fixes (#1210, #1212). #982 closed | — | — |
+| **PoS** | Regen12 uses standing consent. A private trial demonstrated unequal weights and retirement ([#1511](https://github.com/ristik/bft-core/issues/1511)). | Decide stake-locking terms with final tokenomics | Independent audit |
+| **Registry and handoff** | Weighted readiness, UTB endorsements after finality and recovery to the prior assignment | Handoff retry timing [#1660](https://github.com/ristik/bft-core/issues/1660) | Committee repair [#1559](https://github.com/ristik/bft-core/issues/1559) |
+| **PoA** | Foundation admission, exit and recovery ([#1226](https://github.com/ristik/bft-core/issues/1226)) | — | Same-network switch to PoS [#1165](https://github.com/ristik/bft-core/issues/1165) |
+| **Live configuration** | Scheduled rules govern execution, transaction admission and RPC (ureth [#114](https://github.com/ristik/ureth/pull/114), [#115](https://github.com/ristik/ureth/pull/115)) | — | Partition retirement [#1166](https://github.com/ristik/bft-core/issues/1166) |
+| **Operators** | Verified snapshot startup, voting for eligible validators and a seatless follower | Multi-host timing [#974](https://github.com/ristik/bft-core/issues/974) | Separate root signing authority postponed [#1696](https://github.com/ristik/bft-core/issues/1696) |
+| **NB2 v1.1** | Public test UCT and two ERC20 templates | Recovery qualification [#1269](https://github.com/ristik/bft-core/issues/1269) | Bind the release to the UTB [#1282](https://github.com/ristik/bft-core/issues/1282) |
+| **Consensus and clients** | Signed checkpoint commitments and epoch-specific seal verification | — | Link historical bridge claims to trusted checkpoints [#1702](https://github.com/ristik/bft-core/issues/1702) |
 
-**Not yet:** independent audit · evidence from more than one server and operator · a decentralized aggregator (central at launch) · migrations (a testnet reset is a new network).
+**Test value only.** A reset creates a new network. The public release does not authorize real funds.
 
 ---
 
@@ -575,25 +508,32 @@ The burn side is final at once on both. The hard part is a weak verifier, and he
 
 # Demo 1: assets
 
-faucet → deposit → mint → split → verify transfer offline in tab B → burn → redeem
+Faucet → deposit → mint → split → transfer to tab B → verify → burn → redeem
 
-The wallet prefills the payer policy and offers a backup download in Firefox. Redeem uses public RPC with raised rate limits and requires no archive.
+Check the recipient and payer budget before burning. Save the private return backup. The wallet verifies the token with signed history and checks the deposit against the paired RPC.
 
-Continuation UI shows certified progress, gap advances and final payment when the claim needs them.
+If the proof exceeds the ordinary limits, follow the continuation transactions, any required proofs of non-payment and the final payout.
 
 ---
 
 <!-- _class: lead -->
 
-# Demo 2: PoS
+# Demo 2 · A fifth PoS validator on regen12
 
-One `ubft validator apply` run admits the delegation before the 100 UCT bond.
+Open the [PoS visualizer](https://pos.staging.unicity.network/demo/pos.html). A validator restored from a checkpoint registers its standing consent and delegation, then bonds **100 test UCT**.
 
-On the public testnet, the fifth validator synced from the epoch-1 seed across two root handoffs and entered the committee at the next stake election. It later exited and reclaimed its bond.
+**19 December 2026 rehearsal · UTC**
 
-The old committee signs the new UTB entry. Show a verified EVM UC carrying the fifth root’s signature.
+11:21:35 — We started `join --yes`. By 11:22:07 the bond was in place. Four validators still held the seats.
 
-Equal weights give **f = 1** in either committee: **n ≥ 3f + 1**. The root quorum rises **3 → 4**. Two Byzantine faults require seven validators.
+11:30:23 — **We first saw seat 5 active after 8m48s.** The Consensus quorum rose from **3 of 4 to 4 of 5**. Both the root quorum certificate and the EVM block certificate included the new validator’s signature.
+
+After the exit request, the next handoff restored four seats. The validator reclaimed **100 test UCT** after maturity and verified it was safe to stop.
+
+[Presenter’s script](https://github.com/ristik/unicity-pos-demo/blob/main/demo/add-validator.md)
+
+<!-- Speaker: Start checkpoint catch-up and fund the payee with 200 test UCT before the talk. Show Identities and Election, then Committee now and the signed trust-base history. Check membership and match the node’s root ID to a committed quorum certificate and lastSignedUC. The 8m48s interval ended at the first seat observation at epoch 140. The command returned at 11:30:39 after 9m04s. Election timing depends on the 20-minute cadence and certified progress.
+The candidate stayed through epoch 141. Exit confirmed at 11:51:24, exclusion followed at 12:11:18 and withdrawal completed at 13:20:02. Show these recorded times during the talk and complete retirement offstage. The rehearsal used the original image with a cached checkpoint and node restarts after exclusion. The refreshed image was verified separately. -->
 
 ---
 
@@ -601,4 +541,4 @@ Equal weights give **f = 1** in either committee: **n ≥ 3f + 1**. The root quo
 
 # Questions
 
-`github.com/ristik/unicity-pos-demo` · bridge guide: `github.com/ristik/native-bridge-plugins/blob/main/docs/nb2-wallet-guide.md`
+[Demo repository](https://github.com/ristik/unicity-pos-demo) · [Wallet guide](https://github.com/ristik/native-bridge-plugins/blob/main/docs/nb2-wallet-guide.md) · [Live release manifest](https://pos.staging.unicity.network/release/manifest.json)

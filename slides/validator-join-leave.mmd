@@ -1,30 +1,34 @@
 %% Maintenance source for the hand-drawn validator-join-leave.svg.
 sequenceDiagram
-    participant CLI as Operator / CLI
+    participant CLI as Operator / validator
     participant POS as StakeCustody / ElectionPolicy
-    participant VR as ValidatorRegistry / Election output
-    participant ROOT as Roots
-    participant SHARD as Shard (EVM validators)
+    participant VR as ValidatorRegistry
+    participant ROOT as Consensus validators
+    participant SHARD as EVM adapter and Execution node
     participant UTB as UTB history
 
-    Note over CLI,UTB: Join a new validator
-    CLI->>CLI: init · create keys
-    CLI->>VR: apply · register in VR
-    CLI->>POS: Register in custody
-    CLI->>POS: Bind EVM key → bond
-    POS->>VR: Reserve elected slate
-    CLI->>POS: pos-publish · own proof
-    POS->>VR: Finalize → publish
-    VR->>ROOT: Certified VR output
-    ROOT->>UTB: Prepare → Freeze → commit H · new UTB entry
-    ROOT->>SHARD: Install assignment
-    CLI->>SHARD: Verify local root and shard epochs → enroll authority → validate
+    Note over CLI,UTB: Join · registered → eligible → selected → active
+    CLI->>CLI: Create keys and synchronize
+    CLI->>VR: Register keys and standing consent
+    CLI->>POS: Open custody
+    CLI->>POS: Bind and bond → eligible
+    POS->>VR: Publish selected roster
+    alt Verified rejection or cancellation
+        POS->>POS: Release this reservation and reassess eligibility at the next election
+    else Successful handoff
+        VR->>ROOT: Certified result
+        CLI->>ROOT: Readiness meets both the Consensus and EVM thresholds
+        ROOT->>UTB: Finalize H, then sign the successor entry
+        ROOT->>SHARD: Switch assignment
+        CLI->>SHARD: Verify state and signing authority → active
+    end
 
-    Note over CLI,UTB: Leave the validator set
-    CLI->>POS: requestRetirement
-    POS->>VR: Next election excludes it
-    VR->>ROOT: Certified VR output
-    ROOT->>UTB: Prepare → Freeze → commit H · new UTB entry
-    SHARD->>ROOT: Acknowledge exclusion
-    CLI->>CLI: Stop after closure and evidence retention
-    CLI->>POS: mature → claim
+    Note over CLI,UTB: Leave · active → leaving → inactive → credited → paid
+    CLI->>POS: Request retirement
+    POS->>VR: Propose exclusion
+    VR->>ROOT: Certified result
+    ROOT->>UTB: Finalize H, then sign the successor entry
+    CLI->>CLI: Stop signing at the switch to the new assignment. Retain evidence through closure.
+    SHARD->>ROOT: First block for certification
+    CLI->>POS: Mature → credited
+    POS->>CLI: Claim → paid to the withdrawal authority

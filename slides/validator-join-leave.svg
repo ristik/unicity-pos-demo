@@ -1,11 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1136" height="514" viewBox="0 0 1136 514"
      role="img" aria-labelledby="title description">
   <title id="title">Validator join and leave</title>
-  <desc id="description">A fresh operator initializes keys, registers in VR and custody, binds the EVM key, then bonds.
-    The elected operator publishes a possession proof. After the certified result, the roots prepare, freeze and commit
-    the handoff, adding the successor UTB entry. The operator verifies the installed epochs and enrolls the authority.
-    To leave, the operator requests retirement and keeps serving while the exclusion is pending. The shard acknowledges exclusion to the roots.
-    After closure and evidence retention, the operator stops the validator and later matures and claims the bond.</desc>
+  <desc id="description">The operator registers keys and standing consent, opens custody, binds the EVM key and bonds. Election makes an eligible validator a selected member. A verified rejection or cancellation releases that attempt’s reservation. Otherwise, after readiness, finality and endorsement, the validator verifies activation and local signing state. Retirement starts the leaving phase. The excluding switch ends signing. The first certified successor block acknowledges the assignment. After closure and retirement checks the inactive validator’s principal can mature into credit. The withdrawal authority claims it.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M0 0 8 4 0 8z" fill="#59636f"/>
@@ -36,63 +32,65 @@
     <rect x="959" y="3" width="166" height="46" rx="5"/>
   </g>
   <g class="actor">
-    <text x="92" y="32">Operator / CLI</text>
+    <text x="92" y="32">Operator / validator</text>
     <text x="282" y="22">StakeCustody<tspan x="282" dy="18">ElectionPolicy</tspan></text>
     <text x="472" y="22">ValidatorRegistry<tspan x="472" dy="18">Election output</tspan></text>
-    <text x="662" y="32">Roots</text>
-    <text x="852" y="22">Shard<tspan x="852" dy="18">EVM validators</tspan></text>
+    <text x="662" y="22">Consensus<tspan x="662" dy="18">validators</tspan></text>
+    <text x="852" y="22">EVM adapter and<tspan x="852" dy="18">Execution node</tspan></text>
     <text x="1042" y="32">UTB history</text>
   </g>
 
   <!-- Join -->
   <rect class="band" x="9" y="59" width="1116" height="26" rx="4"/>
-  <text class="phase" x="21" y="78">Join a new validator</text>
+  <text class="phase" x="21" y="78">Join · registered → eligible → selected → active</text>
   <g class="message">
     <path d="M92 94h28v16H92"/>
     <path d="M92 130H472"/>
     <path d="M92 150H282"/>
     <path d="M92 170H282"/>
     <path d="M282 190H472"/>
-    <path d="M92 210H282"/>
-    <path d="M282 230H472"/>
-    <path d="M472 250H662"/>
+    <path d="M282 196h28v14H282"/>
+    <path d="M472 230H662"/>
+    <path d="M92 250H662"/>
     <path d="M662 270H1042"/>
     <path d="M662 290H852"/>
     <path d="M92 310H852"/>
   </g>
   <g class="label">
-    <text class="local" x="132" y="106">init · create keys</text>
-    <text x="282" y="125">apply · register in VR</text>
-    <text x="187" y="145">Register in custody</text>
-    <text x="187" y="165">Bind EVM key → bond</text>
-    <text x="377" y="185">Reserve elected slate</text>
-    <text x="187" y="205">pos-publish · own proof</text>
-    <text x="377" y="225">Finalize → publish</text>
-    <text x="567" y="245">Certified VR output</text>
-    <text x="852" y="265">Prepare → Freeze → commit H · new UTB entry</text>
-    <text x="757" y="285">Install assignment</text>
-    <text x="472" y="305">Verify local root and shard epochs → enroll authority → validate</text>
+    <text class="local" x="132" y="106">Create keys and synchronize</text>
+    <text x="282" y="125">Register keys and standing consent</text>
+    <text x="187" y="145">Open custody</text>
+    <text x="187" y="165">Bind and bond → eligible</text>
+    <text x="377" y="185">Publish selected roster</text>
+    <text class="local" x="322" y="207">If rejected or cancelled, release this reservation and reassess eligibility later</text>
+    <text x="567" y="225">Certified result</text>
+    <text x="377" y="245">Readiness meets both the Consensus and EVM thresholds</text>
+    <text x="852" y="265">Finalize H, then sign the successor entry</text>
+    <text x="757" y="285">Switch assignment</text>
+    <text x="472" y="305">Verify state and signing authority → active</text>
   </g>
 
   <!-- Leave -->
   <rect class="band" x="9" y="324" width="1116" height="26" rx="4"/>
-  <text class="phase" x="21" y="343">Leave the validator set</text>
+  <text class="phase" x="21" y="343">Leave · active → leaving → inactive → credited → paid</text>
   <g class="message">
     <path d="M92 371H282"/>
     <path d="M282 392H472"/>
     <path d="M472 413H662"/>
     <path d="M662 434H1042"/>
-    <path d="M852 455H662"/>
-    <path d="M92 462h28v16H92"/>
-    <path d="M92 503H282"/>
+    <path d="M92 439h28v13H92"/>
+    <path d="M852 472H662"/>
+    <path d="M92 491H282"/>
+    <path d="M282 510H92"/>
   </g>
   <g class="label">
-    <text x="187" y="366">requestRetirement</text>
-    <text x="377" y="387">Next election excludes it</text>
-    <text x="567" y="408">Certified VR output</text>
-    <text x="852" y="429">Prepare → Freeze → commit H · new UTB entry</text>
-    <text x="757" y="450">Acknowledge exclusion</text>
-    <text class="local" x="132" y="474">Stop after closure and evidence retention</text>
-    <text x="187" y="498">mature → claim</text>
+    <text x="187" y="366">Request retirement</text>
+    <text x="377" y="387">Propose exclusion</text>
+    <text x="567" y="408">Certified result</text>
+    <text x="852" y="429">Finalize H, then sign the successor entry</text>
+    <text class="local" x="132" y="450">Stop signing at the switch to the new assignment. Retain evidence through closure.</text>
+    <text x="757" y="467">Submit first block</text>
+    <text x="187" y="487">Mature → credited</text>
+    <text x="187" y="506">Claim → paid</text>
   </g>
 </svg>
