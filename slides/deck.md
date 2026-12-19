@@ -518,15 +518,22 @@ If the proof exceeds the ordinary limits, follow the continuation transactions, 
 
 <!-- _class: lead -->
 
-# Demo 2: PoS
+# Demo 2 · A fifth PoS validator on regen12
 
-Show the live committee and signed UTB history. For a fresh validator, `ubft validator apply` records consent and delegation before bonding **100 test UCT**.
+Open the [PoS visualizer](https://pos.staging.unicity.network/demo/pos.html). A validator restored from a checkpoint registers its standing consent and delegation, then bonds **100 test UCT**.
 
-Follow the election and handoff. Verify that a quorum of the outgoing committee signed the successor UTB entry after finality. Confirm activation locally. Use `ubft validator last-signed-uc` to show a verified EVM certificate.
+**19 December 2026 rehearsal · UTC**
 
-On **regen7**, a fifth validator joined at epoch 4, exited and reclaimed its bond. On **regen12**, a seatless follower tracked epochs 3–6 without voting.
+11:21:35 — We started `join --yes`. By 11:22:07 the bond was in place. Four validators still held the seats.
 
-With equal weights, four and five validators both tolerate one Byzantine fault. The Consensus quorum rises **3 → 4**. Tolerating two faults requires at least seven validators.
+11:30:23 — **We first saw seat 5 active after 8m48s.** The Consensus quorum rose from **3 of 4 to 4 of 5**. Both the root quorum certificate and the EVM block certificate included the new validator’s signature.
+
+After the exit request, the next handoff restored four seats. The validator reclaimed **100 test UCT** after maturity and verified it was safe to stop.
+
+[Presenter’s script](https://github.com/ristik/unicity-pos-demo/blob/main/demo/add-validator.md)
+
+<!-- Speaker: Start checkpoint catch-up and fund the payee with 200 test UCT before the talk. Show Identities and Election, then Committee now and the signed trust-base history. Check membership and match the node’s root ID to a committed quorum certificate and lastSignedUC. The 8m48s interval ended at the first seat observation at epoch 140. The command returned at 11:30:39 after 9m04s. Election timing depends on the 20-minute cadence and certified progress.
+The candidate stayed through epoch 141. Exit confirmed at 11:51:24, exclusion followed at 12:11:18 and withdrawal completed at 13:20:02. Show these recorded times during the talk and complete retirement offstage. The rehearsal used the original image with a cached checkpoint and node restarts after exclusion. The refreshed image was verified separately. -->
 
 ---
 
