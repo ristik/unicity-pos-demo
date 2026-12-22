@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { Chain, type Addresses } from '../src/pos/chain.js';
+import { SLOW_MS } from '../src/pos/config.js';
 import { applicants, freshness, readQuality, Service, verdict, votesAllowed, type QualityModel } from '../src/pos/quality.js';
 import { FN, type FnName } from '../src/pos/contracts.js';
 import { Evm, RpcError } from '../src/evm.js';
@@ -176,6 +177,54 @@ test('a result is current only for the validators it judged', async () => {
     const x = structuredClone(q);
     change(x);
     assert.equal(freshness(x), 'older');
+  }
+});
+
+test('a result whose validator list differs from the current one rates nobody', async () => {
+  type Seats = { [k: string]: unknown }[];
+  const judged = (f: Fixture): Seats => (f.lastAssessment as unknown as { evaluatedSeats: Seats }).evaluatedSeats;
+  for (const change of [
+    (x: Seats) => { [x[0], x[1]] = [{ ...x[0]!, payee: x[1]!.payee }, { ...x[1]!, payee: x[0]!.payee }]; },
+    (x: Seats) => { x[4]!.id = 7n; },
+    (x: Seats) => { x[2]!.evmKeyHash = `0x${'14'.repeat(32)}`; },
+    (x: Seats) => { x[3]!.weight = 1n; },
+  ]) {
+    const f = fixture('hold');
+    change(judged(f));
+    assert.equal(freshness(await read(f)), 'mismatch');
+  }
+  // the locked stake is read at the present block
+  const f = fixture('hold');
+  judged(f)[0]!.principal = 1n;
+  assert.equal(freshness(await read(f)), 'current');
+});
+
+test('an older registry is asked again after a while', async () => {
+  const m = mock(fixture('hold'), reverted());
+  const service = new Service();
+  await service.poll(m.chain, 1_000_000);
+  assert.equal(service.kind, 'old');
+  m.how.failure = undefined;
+  await service.poll(m.chain, 1_000_000 + SLOW_MS - 1);
+  assert.equal(m.names.length, 2);
+  await service.poll(m.chain, 1_000_000 + SLOW_MS);
+  assert.equal(service.kind, 'measured');
+  assert.equal(service.model!.block, 1512n);
+});
+
+test('a response is not read beyond the size limit', async () => {
+  const real = globalThis.fetch;
+  let pulled = 0;
+  globalThis.fetch = (async () => new Response(new ReadableStream({
+    pull(c) { pulled++; c.enqueue(new Uint8Array(1024).fill(0x20)); },
+  }))) as typeof fetch;
+  try {
+    await assert.rejects(new Evm('http://unused', 1n).rpc('eth_call', [], 8192), /larger/);
+    assert.ok(pulled < 20, String(pulled));
+    globalThis.fetch = (async () => new Response('{"result":"0x2a"}')) as typeof fetch;
+    assert.equal(await new Evm('http://unused', 1n).rpc('eth_call', [], 8192), '0x2a');
+  } finally {
+    globalThis.fetch = real;
   }
 });
 

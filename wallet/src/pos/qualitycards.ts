@@ -75,9 +75,11 @@ export function lastElectionCard(q: QualityModel, d: QualityDeps): HTMLElement {
   const rounds = q.status.nowClock.progress - a.evaluatedAt.progress;
   const seconds = q.status.nowClock.ucTime - a.evaluatedAt.ucTime;
   const left = a.departures.flatMap((why, i) => (why === 0n ? [] : [`validator #${q.last.evaluatedSeats[i]?.id}: ${DEPARTURE[Number(why)] ?? `reason ${why}`}`]));
-  return d.card('Last election', fresh === 'older' ? 'older result' : 'about the current validators', 'quality-last',
+  return d.card('Last election', fresh === 'older' ? 'older result' : fresh === 'mismatch' ? 'validator lists differ' : 'about the current validators', 'quality-last',
     fresh === 'older' ? h('div', { class: 'banner warn', 'data-quality': 'older' },
       'This result judged an earlier set of validators. It says nothing about the service of the current ones.') : '',
+    fresh === 'mismatch' ? h('div', { class: 'banner warn', 'data-quality': 'mismatch' },
+      'The validators listed by this election do not match the current ones, so its ratings are not shown for them.') : '',
     h('div', { class: 'stats' },
       d.stat('type', MODE[mode] ?? `type ${mode}`),
       d.stat('age', `${d.hm(Number(seconds))} ago`, `${rounds} rounds · certified time ${d.utc(a.evaluatedAt.ucTime)}`)),
@@ -116,6 +118,7 @@ export function validatorsCard(q: QualityModel, d: QualityDeps): HTMLElement {
   });
   return d.card('Current validators', `${seats.length} validators`, 'wide quality-validators',
     fresh === 'older' ? note('The validators have changed since the last election, so there are no service results for this set yet.') : '',
+    fresh === 'mismatch' ? note('The last election’s list of validators does not match this one, so no service results are shown.') : '',
     table(['Validator', 'Stake locked', 'Counts for votes', 'Votes (share)', 'Blocks signed', 'Consensus turns done', 'EVM block turns done', 'Service'], rows),
     ...votesNotes(q.policy).map(note),
     ...ratingNotes(q.policy).map(note));

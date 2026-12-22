@@ -43,13 +43,13 @@ export class Chain {
   }
 
   /** One raw JSON-RPC request through the queue (spacing and backoff). */
-  async raw<T>(method: string, params: unknown[] = []): Promise<T> {
+  async raw<T>(method: string, params: unknown[] = [], maxReply?: number): Promise<T> {
     const wait = this.last + this.spacingMs + this.backoffMs - Date.now();
     if (wait > 0) await sleep(wait);
     this.last = Date.now();
     this.sent++;
     try {
-      const r = await this.evm.rpc<T>(method, params);
+      const r = await this.evm.rpc<T>(method, params, maxReply);
       this.backoffMs = 0;
       return r;
     } catch (e) {
@@ -76,7 +76,9 @@ export class Chain {
     }
     const t0 = performance.now();
     try {
-      const ret = await this.raw<string>('eth_call', [{ to: address, data }, typeof tag === 'bigint' ? `0x${tag.toString(16)}` : tag]);
+      // two hex digits per byte, and room for the JSON-RPC envelope or an error
+      const maxReply = fn.maxBytes === undefined ? undefined : 2 * fn.maxBytes + 4096;
+      const ret = await this.raw<string>('eth_call', [{ to: address, data }, typeof tag === 'bigint' ? `0x${tag.toString(16)}` : tag], maxReply);
       if (fn.maxBytes !== undefined) {
         if (ret === '0x') throw new EmptyReply();
         if (ret.length > 2 + 2 * fn.maxBytes) throw new Error('the reply is larger than this view can be');

@@ -20,7 +20,10 @@ export interface Status {
 type Rate = { num: bigint; den: bigint };
 export interface Policy { turnMin: bigint; minBond: bigint; bondUnit: bigint; maxVotingStake: bigint; poorRate: Rate; healthyRate: Rate }
 /** `weight` is the votes the validator has; `rawWeight` the votes its stake backs at present, before the total is scaled */
-export interface Seat { id: bigint; weight: bigint; rawWeight: bigint; payee: string; principal: bigint }
+export interface Seat {
+  id: bigint; generation: bigint; weight: bigint; rawWeight: bigint; rootNodeWord: string; rootKeyHash: string; evmNodeWord: string; evmKeyHash: string;
+  payee: string; exposureDigest: string; principal: bigint;
+}
 export interface Assignment { assignmentId: string; assignmentDigest: string; rootEpoch: bigint; shardEpoch: bigint; seats: Seat[] }
 export interface Offer {
   id: bigint; principal: bigint; completeAt: { blockNumber: bigint; counter: bigint };
@@ -135,7 +138,8 @@ export class Service {
   private asked = 0;
 
   async poll(c: Chain, now = Date.now()): Promise<void> {
-    if (this.kind === 'old' || (this.kind === 'unsupported' && now - this.asked < SLOW_MS)) return;
+    // neither answer is for good: a network can be reset or upgraded
+    if ((this.kind === 'old' || this.kind === 'unsupported') && now - this.asked < SLOW_MS) return;
     const log: CallRecord[] = [];
     const r = await readQuality(c, log);
     if (typeof r === 'string' && this.model) throw new Error('The registry no longer answers as it did before');
@@ -152,13 +156,20 @@ export class Service {
 /** The votes a stake allows: stake above the policy's ceiling does not count. */
 export const votesAllowed = (p: Policy, principal: bigint): bigint => (principal < p.maxVotingStake ? principal : p.maxVotingStake) / p.bondUnit;
 
-/** Whether the last election judged the validators that are active now. */
-export function freshness(q: QualityModel): 'none' | 'current' | 'older' {
+// all of a seat that is fixed for the life of a set (the locked stake is read at the present block, so it may differ)
+const SAME_SEAT = ['id', 'generation', 'weight', 'rawWeight', 'rootNodeWord', 'rootKeyHash', 'evmNodeWord', 'evmKeyHash', 'payee', 'exposureDigest'] as const;
+
+/** Whether the last election judged the validators that are active now. `mismatch`: it says so, but its list of validators differs from
+ * the current one, so its ratings cannot be matched to them. */
+export function freshness(q: QualityModel): 'none' | 'current' | 'older' | 'mismatch' {
   if (!q.last.exists) return 'none';
   const { assessment: a, evidence: e } = q.last;
   const same = e.assignmentDigest === q.status.acknowledgedDigest && a.predecessor === q.assignment.assignmentId
     && e.rootEpoch === q.assignment.rootEpoch && e.shardEpoch === q.assignment.shardEpoch;
-  return same ? 'current' : 'older';
+  if (!same) return 'older';
+  const now = q.assignment.seats;
+  const judged = q.last.evaluatedSeats;
+  return judged.length === now.length && now.every((s, i) => SAME_SEAT.every((f) => judged[i]![f] === s[f])) ? 'current' : 'mismatch';
 }
 
 export interface Verdict { text: string; kind: 'good' | 'bad' | 'warn' | 'muted'; why: string[] }

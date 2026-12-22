@@ -91,7 +91,9 @@ export const answer = (f: Fixture, name: FnName): string => encodeOut(FN[name].o
  * validator has one vote for now although its stake allows two. */
 export function capped(f: Fixture): Fixture {
   f.policy.maxVotingStake = 200n * 10n ** 18n;
-  f.assignment.seats.forEach((s, i) => { s.weight = s.rawWeight = i === 1 ? 1n : 2n; });
+  for (const seats of [f.assignment.seats, (f.lastAssessment as unknown as { evaluatedSeats: Fields[] }).evaluatedSeats]) {
+    seats.forEach((s, i) => { s.weight = s.rawWeight = i === 1 ? 1n : 2n; });
+  }
   return f;
 }
 
