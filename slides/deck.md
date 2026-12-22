@@ -127,7 +127,7 @@ the stack · proof of stake · governance · bridge · tested limits · maturity
 | `ristik/unicity-pos-demo` | Browser wallet, PoS visualizer and slides | `main` |
 | `unicitynetwork/unicity-bridge` | External EVM bridge, vault and return prover | `main` |
 
-Regen12 uses [package d8c5ea343](https://github.com/ristik/bft-core/tree/d8c5ea343/deploy/testnet) and [runtime 9384285ba](https://github.com/ristik/bft-core/tree/9384285ba). The [manifest](https://pos.staging.unicity.network/release/manifest.json) identifies the deployed revisions.
+Regen12 uses [package d8c5ea343](https://github.com/ristik/bft-core/tree/d8c5ea343/deploy/testnet) and [base runtime 9384285ba](https://github.com/ristik/bft-core/tree/9384285ba). Roots and checkpoint validators use [f5d994028](https://github.com/ristik/bft-core/tree/f5d99402854afc436ef753f18a4acfa6b226c449). [Base manifest](https://pos.staging.unicity.network/release/manifest.json) · [Validator announcement](https://pos.staging.unicity.network/release/validator-container/announcement.json).
 
 ---
 
@@ -221,8 +221,8 @@ The election reserves the selected validator’s collateral. If the proposal fai
 Readiness declarations from proposed members must meet both the Consensus and EVM weight thresholds. H is the final handoff record. Only a verified handoff and local state and signing checks permit voting. Retained members continue under the new assignment.
 When a validator verifies the switch, it stops signing for the retired assignment in both roles. Keep the node available through acknowledgement and closure and retain the evidence needed by successors. Check that it is safe to stop with the validator exit command.
 Even an applicant that never served needs a verified retirement record before maturity. A claim pays the withdrawal authority’s credit.
-https://github.com/ristik/bft-core/blob/9384285ba/cli/ubft/cmd/validator_pos.go
-https://github.com/ristik/bft-core/blob/9384285ba/deploy/testnet/validator-container/validator.py
+https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/cli/ubft/cmd/validator_pos.go
+https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/deploy/testnet/validator-container/validator.py
 https://github.com/ristik/unicity-pos-contracts/blob/40897069/src/p85/StakeCustody.sol -->
 
 ---
@@ -237,11 +237,11 @@ Order the handoff record H within **24 rounds of Freeze** or abort on the next p
 A Prepare lapses if Freeze misses its window. Before H, either prepared or endorsed attempts may be cancelled by a committed Abort. Expiry after Freeze requires the next extension to carry Abort. A lapse or committed Abort resumes certification in the same epoch and creates no trust-base entry.
 The deadline applies to ordering H. Finality can come later. Only after finality does the outgoing quorum sign the successor UTB entry, which commits to the terminal root and EVM checkpoint. The switch requires both proofs. A verified switch ends the old signing duties even if acknowledgement is delayed.
 The new EVM Engine API protocol adapters use their EVM Execution nodes to extend the frozen parent. Consensus certification of that block acknowledges the assignment. If it is still missing after 240 progress units on regen12, the current committee can initiate a separate recovery handoff to the previously acknowledged assignment.
-https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/control_records.go
-https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/handoff_expiry.go
-https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/utb_binding.go
-https://github.com/ristik/bft-core/blob/9384285ba/core/rootchain/consensus/storage/block_executor.go
-https://github.com/ristik/bft-core/blob/9384285ba/docs/operations/validator-handbook.md#automatic-recovery-to-the-previous-committee -->
+https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/core/rootchain/consensus/storage/control_records.go
+https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/core/rootchain/consensus/storage/handoff_expiry.go
+https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/core/rootchain/consensus/storage/utb_binding.go
+https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/core/rootchain/consensus/storage/block_executor.go
+https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/docs/operations/validator-handbook.md#automatic-recovery-to-the-previous-committee -->
 
 ---
 
@@ -339,8 +339,8 @@ docker exec unicity-node ubft-validator status
 ```
 
 - **Snapshot startup.** Use `init` with `--seed-url` and an independently verified `--utb-genesis-id`. A validator can vote after verified restore, catch-up, activation and signing checks. A seatless follower runs without signing. [Checkpoint catalog](https://pos.staging.unicity.network/release/checkpoints/index.json)
-- **Authority loss.** With a surviving root key and signing history, follow the [recovery procedure](https://github.com/ristik/bft-core/blob/9384285ba/docs/operations/validator-handbook.md#authority-loss). Authority recovery requires a fresh replay slot. The container refuses `recover` on a checkpoint volume.
-- **Retirement.** Keep both containers available until the [safe-stop checks](https://github.com/ristik/bft-core/blob/9384285ba/docs/operations/validator-handbook.md#6-exit-and-retire) pass. Never reuse a testnet root key after a reset. [Demo commands](https://github.com/ristik/unicity-pos-demo/blob/main/demo/add-validator.md)
+- **Authority loss.** With a surviving root key and signing history, follow the [recovery procedure](https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/docs/operations/validator-handbook.md#authority-loss). Authority recovery requires a fresh replay slot. The container refuses `recover` on a checkpoint volume.
+- **Retirement.** Keep both containers available until the [safe-stop checks](https://github.com/ristik/bft-core/blob/f5d99402854afc436ef753f18a4acfa6b226c449/docs/operations/validator-handbook.md#6-exit-and-retire) pass. Never reuse a testnet root key after a reset. [Demo commands](https://github.com/ristik/unicity-pos-demo/blob/main/demo/add-validator.md)
 
 ---
 

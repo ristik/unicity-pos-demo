@@ -17,7 +17,7 @@ Open the [PoS registry](https://pos.staging.unicity.network/demo/pos.html). This
 
 ## Public testnet
 
-The following pins identify the regen12 deployment of NB2 v1.1 with bridge receipt rule v2. Compare them with the [network API](https://pos.staging.unicity.network/api/network), [release manifest](https://pos.staging.unicity.network/release/manifest.json) and [wallet index](https://pos.staging.unicity.network/release/wallet/index.json). If the identity or hashes differ, stop and check the operator’s announcement before signing.
+The following pins identify the regen12 validator release and deployment of NB2 v1.1 with bridge receipt rule v2. Compare them with the [validator announcement](https://pos.staging.unicity.network/release/validator-container/announcement.json), [network API](https://pos.staging.unicity.network/api/network), [release manifest](https://pos.staging.unicity.network/release/manifest.json) and [wallet index](https://pos.staging.unicity.network/release/wallet/index.json). If the identity or hashes differ, stop and check the operator’s announcement before signing.
 
 | Field | Regen12 |
 | --- | --- |
@@ -29,6 +29,9 @@ The following pins identify the regen12 deployment of NB2 v1.1 with bridge recei
 | UTB genesis EntryID | `0xeccee8b870b02a78a8fb24f4e71e51a74b95cb6e55e51a39e086577485fd6d69` |
 | Release directory | `https://pos.staging.unicity.network/release/` |
 | [Release inventory](https://pos.staging.unicity.network/release/SHA256SUMS) SHA-256 | `6483afa08c25a4086cb1252a51712e9636b94a4679cd23834c78abac189e8a15` |
+| [Validator container inventory](https://pos.staging.unicity.network/release/validator-container/SHA256SUMS) SHA-256 | `6904a4206799f0817584e4e8a761c517b9ea40dd01fb8566387336b6255d2678` |
+| Validator image ID | `sha256:dbd0212f280327e3750ad4ab627ea04322147be3f28b6d515634e4b2dfdd0f27` |
+| Checkpoint runtime revision | `f5d99402854afc436ef753f18a4acfa6b226c449` |
 | [`nb2-release.json`](https://pos.staging.unicity.network/release/nb2-release.json) SHA-256 | `5a54561deae6b96f0f84cf347984e9f02faff9341632a9dfd6de8a73c653e13d` |
 | [`issuer-network.json`](https://pos.staging.unicity.network/release/issuer-network.json) SHA-256 | `782a20fe52399e848724960b4c19ebe9a255035f8c679c6f72d622b83128591c` |
 | [`issuer-network-batches.json`](https://pos.staging.unicity.network/release/issuer-network-batches.json) SHA-256 | `4f6c127eaa0ca5ba5f218d95ae683b28916b7b9efe47a0914fc2e179becc2dd5` |
