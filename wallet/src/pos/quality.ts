@@ -12,7 +12,7 @@ export interface Status {
   health: bigint; caughtUp: boolean; acknowledged: boolean; acknowledgedDigest: string; openOutput: string; pendingPair: string;
   nowClock: Clock; dueProgress: bigint; dueTime: bigint;
 }
-export interface Policy { minBond: bigint; bondUnit: bigint; poorRate: { num: bigint; den: bigint }; healthyRate: { num: bigint; den: bigint } }
+export interface Policy { turnMin: bigint; minBond: bigint; bondUnit: bigint; poorRate: { num: bigint; den: bigint }; healthyRate: { num: bigint; den: bigint } }
 export interface Seat { id: bigint; weight: bigint; payee: string; principal: bigint }
 export interface Assignment { assignmentId: string; rootEpoch: bigint; shardEpoch: bigint; seats: Seat[] }
 export interface Offer {
@@ -41,7 +41,8 @@ export interface QualityModel {
   last: LastElection;
 }
 
-/** Returns null for a registry without the measured-service views (they revert). Any other failed read throws. */
+/** Returns null for a registry without the measured-service views (they revert, or there is no registry and the answer is empty) and
+ * for one whose election is not by stake (no minimum bond). Any other failed read throws. */
 export async function readQuality(c: Chain, log: CallRecord[] = []): Promise<QualityModel | null> {
   const block = BigInt(await c.raw<string>('eth_blockNumber'));
   const read = async <T>(name: FnName): Promise<T> => (await c.call(name, [], log, block)) as unknown as T;
@@ -49,10 +50,11 @@ export async function readQuality(c: Chain, log: CallRecord[] = []): Promise<Qua
   try {
     status = await read<Status>('vrQualityStatus');
   } catch (e) {
-    if (e instanceof Error && /revert/i.test(e.message)) return null;
+    if (e instanceof Error && /revert|ABI: read past the end \(32 > 0\)/i.test(e.message)) return null;
     throw e;
   }
   const policy = await read<Policy>('vrQualityPolicy');
+  if (policy.minBond === 0n) return null;
   const assignment = await read<Assignment>('vrQualityAssignment');
   const queue = await read<Queue>('vrQualityQueue');
   const last = await read<LastElection>('vrLastAssessment');

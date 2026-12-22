@@ -1,7 +1,8 @@
-/** Test support: an ABI encoder (the page only decodes) and the registry's measured-service answers from the fixture. */
+/** Test support: an ABI encoder (the page only decodes) and the registry's measured-service answers: real ones from fixtures/measured-service.json,
+ * which the tests also change to reach cases that network did not show. */
 import { readFileSync } from 'node:fs';
 
-import { parseSignature, parseTuple, selectorOf, type AbiType } from '../src/pos/abi.js';
+import { decode, parseSignature, parseTuple, selectorOf, type AbiType } from '../src/pos/abi.js';
 import { FN, type FnName } from '../src/pos/contracts.js';
 import { hex, unhex } from '../src/hex.js';
 
@@ -54,38 +55,38 @@ export function encodeOut(outputs: string, value: V): string {
   return `0x${hex(encSeq(t.fields.map((f) => f.type), single ? [value] : t.fields.map((f) => (value as { [k: string]: V })[f.name])))}`;
 }
 
+type Fields = { [k: string]: V };
 export interface Fixture {
-  block: string;
-  policy: { [k: string]: V };
-  status: { [k: string]: V };
-  assignment: { [k: string]: V } & { seats: ({ [k: string]: V })[] };
-  queue: { [k: string]: V } & { offers: ({ [k: string]: V })[] };
-  lastAssessment: { [k: string]: V } & { assessment: { [k: string]: V }; evidence: { [k: string]: V } };
+  block: number;
+  policy: Fields;
+  status: Fields;
+  assignment: Fields & { seats: Fields[] };
+  queue: Fields & { offers: Fields[] };
+  lastAssessment: Fields & { assessment: Fields; evidence: Fields };
 }
-export const fixture = (): Fixture => JSON.parse(readFileSync(new URL('./fixtures/regen13-quality.json', import.meta.url), 'utf8')) as Fixture;
 
 export const QUALITY_READS: FnName[] = ['vrQualityStatus', 'vrQualityPolicy', 'vrQualityAssignment', 'vrQualityQueue', 'vrLastAssessment'];
+const KEYS = ['status', 'policy', 'assignment', 'queue', 'lastAssessment'] as const;
 export const selectorFor = (name: FnName): string => selectorOf(parseSignature(FN[name].sig).canonical);
 
-export function answer(f: Fixture, name: FnName): string {
-  const values: Partial<Record<FnName, V>> = {
-    vrQualityStatus: f.status, vrQualityPolicy: f.policy, vrQualityAssignment: f.assignment, vrQualityQueue: f.queue, vrLastAssessment: f.lastAssessment,
-  };
-  return encodeOut(FN[name].out, values[name]!);
+/** `hold`: an election that left the set, with validators below the limit; `removal`: the first result after a validator was removed;
+ * `start`: no election yet. */
+export type Snapshot = 'hold' | 'removal' | 'start';
+export const recorded = (): Record<Snapshot, { block: number; returns: Record<string, string> }> =>
+  JSON.parse(readFileSync(new URL('./fixtures/measured-service.json', import.meta.url), 'utf8'));
+
+export function fixture(snapshot: Snapshot): Fixture {
+  const { block, returns } = recorded()[snapshot];
+  return { block, ...Object.fromEntries(QUALITY_READS.map((n, i) => [KEYS[i], decode(FN[n].out, returns[n]!)])) } as unknown as Fixture;
 }
 
-/** The fixture after the chosen change took effect: #4 is gone, #12 sits in its place, the last election now judged an older set. */
-export function afterHandover(): Fixture {
-  const f = fixture();
-  const digest = `0x${'ab'.repeat(32)}`;
-  f.status.acknowledgedDigest = digest;
-  f.status.openOutput = `0x${'0'.repeat(64)}`;
-  f.assignment.assignmentDigest = digest;
-  f.assignment.assignmentId = `0x${'cd'.repeat(32)}`;
-  f.assignment.shardEpoch = '35';
-  const joined = f.queue.offers.find((o) => o.id === '12')!;
-  f.assignment.seats = f.assignment.seats.map((s) => (s.id === '4' ? { ...s, id: '12', principal: joined.principal, payee: `0x${'0'.repeat(36)}100c` } : s))
-    .sort((a, b) => Number(a.id) - Number(b.id));
-  Object.assign(f.queue.offers.find((o) => o.id === '4')!, { eligible: false, removals: '1', eligibleProgress: '5400', eligibleTime: '1800002400' });
+export const answer = (f: Fixture, name: FnName): string => encodeOut(FN[name].out, f[KEYS[QUALITY_READS.indexOf(name)]!]);
+
+/** Four applicants added to a recorded answer (that network had none): two who can be picked, one incomplete, one paused. */
+export function withApplicants(f: Fixture): Fixture {
+  const offer = (id: bigint, stake: bigint, more: Fields = {}): Fields =>
+    ({ ...f.queue.offers[0]!, id, principal: stake * 10n ** 18n, completeAt: { blockNumber: 100n + id, counter: 0n }, ...more });
+  f.queue.offers.push(offer(10n, 300n), offer(11n, 500n), offer(12n, 900n, { eligible: false }),
+    offer(13n, 600n, { eligible: false, eligibleProgress: 99999n, eligibleTime: 1900000000n }));
   return f;
 }

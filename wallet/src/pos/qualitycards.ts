@@ -87,7 +87,7 @@ export function validatorsCard(q: QualityModel, d: QualityDeps): HTMLElement {
   const seats = q.assignment.seats;
   const total = seats.reduce((sum, s) => sum + s.weight, 0n);
   const turns = (row: Row | undefined, ok: 'rootSuccesses' | 'evmSuccesses', all: 'rootTurns' | 'evmTurns'): string =>
-    !row ? '—' : row[all] === 0n ? 'no turn yet' : `${row[ok]} of ${row[all]}`;
+    !row ? '—' : row[all] === 0n ? 'no turns' : `${row[ok]} of ${row[all]}`;
   const rows = seats.map((seat, i) => {
     const row = e?.rows[i];
     const v = e ? verdict(q.last.assessment.classes, i) : null;
@@ -109,8 +109,11 @@ export function validatorsCard(q: QualityModel, d: QualityDeps): HTMLElement {
   return d.card('Current validators', `${seats.length} validators`, 'wide quality-validators',
     fresh === 'older' ? note('The validators have changed since the last election, so there are no service results for this set yet.') : '',
     table(['Validator', 'Stake', 'Vote share', 'Blocks signed', 'Consensus turns done', 'EVM block turns done', 'Service'], rows),
-    note(`Service is measured up to the last election, on a sample of blocks. “Below the limit” means ${percent(q.policy.poorRate)} or less, `
-      + `“Good” means ${percent(q.policy.healthyRate)} or more. The contract allows for chance, so a few misses do not count against a validator.`));
+    note(`Service is measured up to the last election, on a sample of blocks. “Good” needs ${percent(q.policy.healthyRate)} or more in all three, `
+      + `with at least ${q.policy.turnMin} turns of each kind. “Below the limit” means ${percent(q.policy.poorRate)} or less in one of them; for turns, `
+      + `at least ${q.policy.turnMin} must also be missed.`),
+    note('A missed consensus turn counts only if different validators saw it happen: those who took over after the misses must together '
+      + 'hold more than a third of the votes. Signatures are judged by what most validators saw, so the total shown can differ a little.'));
 }
 
 export function applicantsCard(q: QualityModel, d: QualityDeps): HTMLElement {

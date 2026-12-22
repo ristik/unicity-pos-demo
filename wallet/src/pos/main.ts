@@ -538,16 +538,8 @@ root.replaceChildren(slots.header, mainEl, footer);
 
 function renderVr(): void {
   const none = h('div');
-  if (!vr) {
-    slots.vrNote.replaceChildren(errors.has('Validator registry') ? readError('Validator registry', 'Validator registry')
-      : vrChecked ? card('Validator registry', 'not found', 'vr-note', h('p', { class: 'what' }, `There is no validator registry at ${chain.addresses.vr}: this network predates it (or the RPC is another chain). The page shows the P85 view below.`))
-        : card('Validator registry', 'loading…', 'vr-note'));
-    for (const k of ['vrModule', 'vrOutput', 'vrGov', 'vrConfig', 'vrIdent', 'vrCustody'] as const) slots[k].replaceChildren();
-    return;
-  }
   if (quality) {
-    const failed = ['Validator registry', 'Validator service'].filter((x) => errors.has(x));
-    slots.vrNote.replaceChildren(failed.length ? readError(failed[0], ...failed) : none);
+    slots.vrNote.replaceChildren(errors.has('Validator service') ? readError('Validator service', 'Validator service') : none);
     slots.vrModule.replaceChildren(nextElectionCard(quality, qualityDeps));
     slots.vrOutput.replaceChildren(lastElectionCard(quality, qualityDeps));
     slots.vrGov.replaceChildren();
@@ -555,6 +547,13 @@ function renderVr(): void {
     slots.vrIdent.replaceChildren(applicantsCard(quality, qualityDeps));
     slots.vrCustody.replaceChildren(drawer('quality', ['All of the above comes from these five views of the validator registry, read at one block.'], qualityLogs));
     for (const k of ['committee', 'election', 'params', 'identities'] as const) slots[k].replaceChildren();
+    return;
+  }
+  if (!vr) {
+    slots.vrNote.replaceChildren(errors.has('Validator registry') ? readError('Validator registry', 'Validator registry')
+      : vrChecked ? card('Validator registry', 'not found', 'vr-note', h('p', { class: 'what' }, `There is no validator registry at ${chain.addresses.vr}: this network predates it (or the RPC is another chain). The page shows the P85 view below.`))
+        : card('Validator registry', 'loading…', 'vr-note'));
+    for (const k of ['vrModule', 'vrOutput', 'vrGov', 'vrConfig', 'vrIdent', 'vrCustody'] as const) slots[k].replaceChildren();
     return;
   }
   slots.vrNote.replaceChildren(errors.has('Validator registry') ? readError('Validator registry', 'Validator registry') : none);
@@ -780,12 +779,10 @@ async function loop(): Promise<void> {
       published = await readPublishedPos(chain, { rewardPoolOverride: overrides.rewardPool });
     });
     lookupRewardPool(now);
-    await tier('Validator registry', () => readVrTier(now));
-    if (vr?.mode === 'pos') await tier('Validator service', () => readQualityTier(now));
-    else {
-      quality = null;
-      errors.delete('Validator service');
-    }
+    // A registry with measured service needs none of the older registry reads (its module metadata has another layout).
+    await tier('Validator service', () => readQualityTier(now));
+    if (quality) errors.delete('Validator registry');
+    else await tier('Validator registry', () => readVrTier(now));
     usePosAddresses();
     const legacy = !quality && (!vr || vr.mode === 'pos');
     if (legacy && (!params || now - lastParams > PARAMS_MS) && await tier('Meta-parameters', readParamsTier)) lastParams = now;
