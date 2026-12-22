@@ -14,8 +14,6 @@ export interface CallRecord {
   address: string;
   sig: string;
   args: Arg[];
-  /** the block tag the call was made at (`latest` when omitted) */
-  block?: string;
   value?: Value;
   error?: string;
   cached: boolean;
@@ -54,16 +52,15 @@ export class Chain {
     }
   }
 
-  /** Call one view; `log` receives the record (for the explain drawer). `tag` pins the call to a block (default: latest). */
-  async call<T extends Value = Value>(name: FnName, args: Arg[] = [], log?: CallRecord[], tag: bigint | string = 'latest'): Promise<T> {
+  /** Call one view; `log` receives the record (for the explain drawer). `tag` pins the call to a block. */
+  async call<T extends Value = Value>(name: FnName, args: Arg[] = [], log?: CallRecord[], tag: bigint | 'latest' = 'latest'): Promise<T> {
     const fn = FN[name];
     const address = this.addresses[fn.contract];
     if (!address) throw new Error(`no address for ${fn.contract}`);
     const { inputs, canonical } = parseSignature(fn.sig);
     const data = `0x${selectorOf(canonical)}${encodeArgs(inputs, args)}`;
     const key = `${address.toLowerCase()}:${data}`;
-    const block = typeof tag === 'bigint' ? `0x${tag.toString(16)}` : tag;
-    const rec: CallRecord = { role: fn.contract, address, sig: fn.sig, args, block, cached: false, ms: 0, at: Date.now() };
+    const rec: CallRecord = { role: fn.contract, address, sig: fn.sig, args, cached: false, ms: 0, at: Date.now() };
     log?.push(rec);
     if (fn.immutable && this.cache.has(key)) {
       rec.cached = true;
@@ -72,7 +69,7 @@ export class Chain {
     }
     const t0 = performance.now();
     try {
-      const ret = await this.raw<string>('eth_call', [{ to: address, data }, block]);
+      const ret = await this.raw<string>('eth_call', [{ to: address, data }, typeof tag === 'bigint' ? `0x${tag.toString(16)}` : tag]);
       const v = decode(fn.out, ret);
       rec.value = v;
       if (fn.immutable) this.cache.set(key, v);
