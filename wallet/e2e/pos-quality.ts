@@ -2,8 +2,9 @@
  * Browser test of the validator page for a registry with measured service: a local server serves the built dist at /demo/ and a mock
  * JSON-RPC endpoint answers with what a private test network answered (test/fixtures/measured-service.json). No keys, no transactions, no live network.
  *
- * Firefox and Chromium, desktop and narrow: a current result, an older one, no election yet, and an older kind of registry (the views
- * revert; the page stays as it was). On the new kind every other contract call reverts, so the page cannot lean on the older reads.
+ * Firefox and Chromium, desktop and narrow: a current result, an older one, no election yet, a failing read after a good one, a network
+ * without stake election, and an older kind of registry (the views revert; the page stays as it was). On the new kind every other
+ * contract call reverts, so the page cannot lean on the older reads.
  *
  * Run, after `npm run build`: PLAYWRIGHT_MODULE=<playwright-core> npx tsx e2e/pos-quality.ts
  * With SCREENSHOTS=<directory> it also saves a screenshot of each case.
@@ -16,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseTuple, type AbiType } from '../src/pos/abi.js';
 import { FN, POS_TAG, type FnName } from '../src/pos/contracts.js';
-import { answer, encodeOut, fixture, QUALITY_READS, selectorFor, withApplicants, type Fixture, type V } from '../test/quality-mock.js';
+import { answer, capped, encodeOut, fixture, QUALITY_READS, selectorFor, withApplicants, type Fixture, type V } from '../test/quality-mock.js';
 
 const ZERO = `0x${'0'.repeat(64)}`;
 const ZERO_ADDR = `0x${'0'.repeat(40)}`;
@@ -50,7 +51,13 @@ function start(): Fixture {
   f.status.openOutput = `0x${'11'.repeat(32)}`;
   return f;
 }
-const SCENARIOS: Record<string, Fixture | null> = { current: withApplicants(fixture('hold')), older: fixture('removal'), none: start(), old: null };
+function poa(): Fixture {
+  const f = fixture('start');
+  f.policy.minBond = 0n;
+  return f;
+}
+const current = (): Fixture => capped(withApplicants(fixture('hold')));
+const SCENARIOS: Record<string, Fixture | null> = { current: current(), older: fixture('removal'), none: start(), stale: current(), poa: poa(), old: null };
 const blockTag = (): string => `0x${(SCENARIOS[state.scenario]?.block ?? 146).toString(16)}`;
 
 const bySelector = new Map<string, FnName>();
@@ -68,7 +75,7 @@ const vrValues: Partial<Record<FnName, V>> = {
 };
 
 interface Call { name: FnName; to: string; tag: string }
-const state = { scenario: 'current', reads: [] as Call[] };
+const state = { scenario: 'current', reads: [] as Call[], down: false };
 
 function rpc(body: { id?: unknown; method?: string; params?: unknown[] }): unknown {
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: body.id, result });
@@ -80,6 +87,7 @@ function rpc(body: { id?: unknown; method?: string; params?: unknown[] }): unkno
   if (!name) return fail(-32602, `mock: no ABI for selector ${call.data.slice(2, 10)}`);
   if (QUALITY_READS.includes(name)) {
     state.reads.push({ name, to: call.to, tag });
+    if (state.down) return fail(-32000, 'mock: node unavailable');
     const f = SCENARIOS[state.scenario];
     return f ? reply(answer(f, name)) : fail(3, 'execution reverted'); // what the regen12 registry answers
   }
@@ -131,13 +139,16 @@ const checks: Record<string, (page: Page) => Promise<void>> = {
     assert.match(last, /No change was made/);
     const rows = await texts(page, '.quality-validators tbody tr');
     assert.equal(rows.length, 5);
-    assert.match(rows[0]!, /#1 .*400 UCT.*21\.1%.*40 of 40.*7 of 8.*8 of 8.*Good/s);
+    assert.match(rows[0]!, /#1 .*400 UCT.*200 UCT.*2 \(22\.2%\).*40 of 40.*7 of 8.*8 of 8.*Good/s);
+    assert.doesNotMatch(rows[0]!, /fewer for now/);
+    assert.match(rows[1]!, /1 \(11\.1%\).*fewer for now: stake allows 2/s);
+    assert.match(await text(page, '.quality-validators'), /Stake above 200 UCT adds no votes/);
     assert.match(rows[1]!, /#2 .*0 of 40.*no turns.*4 of 8.*Below the limit.*signatures, EVM block turns/s);
     assert.match(rows[2]!, /#3 .*4 of 8.*Below the limit.*consensus turns/s);
     assert.match(rows[3]!, /#4 .*6 of 8.*Not below the limit/s);
     const waiting = await texts(page, '.quality-applicants tbody tr');
     assert.deepEqual(waiting.map((r) => r.split(' ')[0]), ['#11', '#10', '#12', '#13']);
-    assert.match(waiting[0]!, /500 UCT.* 1 .*Eligible/);
+    assert.match(waiting[0]!, /500 UCT 200 UCT 1 .*Eligible/);
     assert.match(waiting[3]!, /paused after poor service until .* and round 99999/);
     assert.match(await text(page, '.quality-applicants'), /Preview/i);
     // nothing of the old page, and no internal words
@@ -158,6 +169,20 @@ const checks: Record<string, (page: Page) => Promise<void>> = {
     assert.match(await text(page, '.quality-validators'), /Not measured yet/);
     assert.match(await text(page, '.quality-due'), /still being handed over/);
     assert.match(await text(page, '.quality-applicants'), /Nobody is waiting/);
+  },
+  async stale(page) {
+    await page.waitForSelector('.quality-validators');
+    state.down = true;
+    await page.waitForSelector('[data-quality="stale"]');
+    assert.match(await text(page, '[data-quality="stale"]'), /Out of date: this is the state at block 1512.*node unavailable/);
+    assert.match(await text(page, 'header'), /out of date/i);
+    assert.equal((await texts(page, '.quality-validators tbody tr')).length, 5);
+    assert.doesNotMatch(await text(page, 'main'), /Committee now/);
+  },
+  async poa(page) {
+    await page.waitForSelector('text=not supported');
+    assert.match(await text(page, 'main'), /does not choose validators by stake/);
+    assert.doesNotMatch(await text(page, 'main'), /Committee now|Current validators/);
   },
   async old(page) {
     await page.waitForSelector('.vr-module [data-mode="pos"]');
@@ -180,7 +205,7 @@ try {
     try {
       for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         for (const scenario of Object.keys(SCENARIOS)) {
-          Object.assign(state, { scenario, reads: [] });
+          Object.assign(state, { scenario, reads: [], down: false });
           const context = await browser.newContext({ viewport: { width, height } });
           const page = await context.newPage();
           const errors: string[] = [];
@@ -190,7 +215,7 @@ try {
             await page.goto(`http://127.0.0.1:${port}/demo/pos.html`);
             await checks[scenario]!(page);
             assert.ok(state.reads.length > 0 && state.reads.every((c) => c.to === VR && c.tag === blockTag()), 'measured-service reads go to VR at one block');
-            if (scenario === 'old') assert.deepEqual([...new Set(state.reads.map((c) => c.name))], ['vrQualityStatus']);
+            if (scenario === 'old') assert.deepEqual([...new Set(state.reads.map((c) => c.name))], ['vrQualityStatus', 'vrQualityPolicy']);
             // the page itself never scrolls sideways
             if (scenario !== 'old') assert.ok(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'no sideways scroll');
             assert.deepEqual(errors, []);

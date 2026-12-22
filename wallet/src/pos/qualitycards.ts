@@ -5,7 +5,7 @@
 import { fmtUnits, short } from '../hex.js';
 import { h } from '../ui.js';
 import { ZERO32 } from './chain.js';
-import { applicants, freshness, verdict, type Applicant, type QualityModel, type Row } from './quality.js';
+import { applicants, freshness, verdict, votesAllowed, type Applicant, type Policy, type QualityModel, type Row } from './quality.js';
 
 export interface QualityDeps {
   card: (title: string, sub: string, cls: string, ...body: (Node | string)[]) => HTMLElement;
@@ -19,21 +19,24 @@ export interface QualityDeps {
 const HEALTH = ['', 'faulted', 'stalled', 'inconsistent'];
 const MODE = ['On hold', 'Regular', 'Repair'];
 const MODE_TEXT = [
-  'Too few validators were measured as serving well, so the set was left as it is.',
+  'No more than half of all votes belonged to validators rated as serving well, so nothing was changed.',
   'A normal election: validators with poor service can be replaced, and applicants with more stake can join.',
-  'Too many validators were failing for a normal election. A repair election only deals with those that stopped taking part.',
+  'So many votes belonged to validators that had stopped taking part that little room was left for further failures. A repair election '
+    + 'only removes validators that stopped.',
 ];
 const REASON = [
-  'A new validator set was chosen.',
+  'A change to the validators or their votes was chosen.',
   'No change was made.',
   'No change was needed.',
   'A change was wanted, but no allowed new set could be formed.',
   'A new set was chosen, but its stake could not be locked.',
 ];
-const DEPARTURE = ['', 'proven misbehaviour', 'stake too small', 'removed by governance', 'poor service', 'left on request',
+const DEPARTURE = ['', 'proven misbehaviour', 'stake too small', 'removed by governance', 'poor service', 'left, or withdrew its application',
   'replaced by a larger stake', 'changed its keys'];
 
 const stake = (v: bigint): string => `${fmtUnits(v)} UCT`;
+const ceiling = (p: Policy, v: bigint): bigint => (v < p.maxVotingStake ? v : p.maxVotingStake);
+const NO_CEILING = (1n << 128n) - 1n;
 const percent = (r: { num: bigint; den: bigint }): string => `${Math.round(Number(r.num * 1000n) / Number(r.den)) / 10}%`;
 const share = (part: bigint, whole: bigint): string => (whole > 0n ? `${Math.round(Number(part * 1000n) / Number(whole)) / 10}%` : '—');
 
@@ -54,9 +57,11 @@ export function nextElectionCard(q: QualityModel, d: QualityDeps): HTMLElement {
   return d.card('Next election', due ? 'due now' : 'not due yet', 'quality-due',
     h('div', { class: 'stats' },
       d.stat('rounds to go', String(rounds), 'consensus rounds'),
-      d.stat('time to go', seconds === 0n ? 'none' : d.hm(Number(seconds)), `not before ${d.utc(s.dueTime)}`)),
+      d.stat('certified time to go', seconds === 0n ? 'none' : d.hm(Number(seconds)), `not before ${d.utc(s.dueTime)}`)),
     holdUp ? h('div', { class: 'banner warn' }, holdUp)
-      : h('p', { class: 'what' }, due ? 'It runs with one of the next blocks.' : 'It is due once both the rounds and the time have passed.'));
+      : h('p', { class: 'what' }, due ? 'An election can run now. That does not guarantee one in the next block.'
+        : 'It is due once both the rounds and the time have passed.'),
+    note('Certified time is the time the chain agrees on. It can differ from your clock.'));
 }
 
 export function lastElectionCard(q: QualityModel, d: QualityDeps): HTMLElement {
@@ -75,7 +80,7 @@ export function lastElectionCard(q: QualityModel, d: QualityDeps): HTMLElement {
       'This result judged an earlier set of validators. It says nothing about the service of the current ones.') : '',
     h('div', { class: 'stats' },
       d.stat('type', MODE[mode] ?? `type ${mode}`),
-      d.stat('age', `${d.hm(Number(seconds))} ago`, `${rounds} rounds · ${d.utc(a.evaluatedAt.ucTime)}`)),
+      d.stat('age', `${d.hm(Number(seconds))} ago`, `${rounds} rounds · certified time ${d.utc(a.evaluatedAt.ucTime)}`)),
     h('p', {}, h('strong', {}, 'Result: '), REASON[Number(a.reason)] ?? `reason ${a.reason}`),
     h('p', { class: 'what' }, MODE_TEXT[mode] ?? ''),
     left.length ? h('p', {}, h('strong', {}, 'Changes decided: '), left.join('; '), '.') : '');
@@ -92,10 +97,13 @@ export function validatorsCard(q: QualityModel, d: QualityDeps): HTMLElement {
     const row = e?.rows[i];
     const v = e ? verdict(q.last.assessment.classes, i) : null;
     const bit = 1n << BigInt(i);
+    const allowed = votesAllowed(q.policy, seat.principal);
     return [
       h('span', {}, h('strong', {}, `#${seat.id}`), h('div', { class: 'muted', title: `reward address ${seat.payee}` }, short(seat.payee, 6))),
       stake(seat.principal),
-      `${share(seat.weight, total)}`,
+      stake(ceiling(q.policy, seat.principal)),
+      h('span', {}, `${seat.weight} (${share(seat.weight, total)})`,
+        seat.rawWeight < allowed ? h('div', { 'data-quality': 'reduced' }, d.badge(`fewer for now: stake allows ${allowed}`, 'warn')) : ''),
       row && e && e.samples > 0n ? `${row.inclusions} of ${e.samples}` : '—',
       turns(row, 'rootSuccesses', 'rootTurns'),
       turns(row, 'evmSuccesses', 'evmTurns'),
@@ -108,12 +116,30 @@ export function validatorsCard(q: QualityModel, d: QualityDeps): HTMLElement {
   });
   return d.card('Current validators', `${seats.length} validators`, 'wide quality-validators',
     fresh === 'older' ? note('The validators have changed since the last election, so there are no service results for this set yet.') : '',
-    table(['Validator', 'Stake', 'Vote share', 'Blocks signed', 'Consensus turns done', 'EVM block turns done', 'Service'], rows),
-    note(`Service is measured up to the last election, on a sample of blocks. “Good” needs ${percent(q.policy.healthyRate)} or more in all three, `
-      + `with at least ${q.policy.turnMin} turns of each kind. “Below the limit” means ${percent(q.policy.poorRate)} or less in one of them; for turns, `
-      + `at least ${q.policy.turnMin} must also be missed.`),
-    note('A missed consensus turn counts only if different validators saw it happen: those who took over after the misses must together '
-      + 'hold more than a third of the votes. Signatures are judged by what most validators saw, so the total shown can differ a little.'));
+    table(['Validator', 'Stake locked', 'Counts for votes', 'Votes (share)', 'Blocks signed', 'Consensus turns done', 'EVM block turns done', 'Service'], rows),
+    ...votesNotes(q.policy).map(note),
+    ...ratingNotes(q.policy).map(note));
+}
+
+function votesNotes(p: Policy): string[] {
+  const limit = p.maxVotingStake === NO_CEILING ? '' : ` Stake above ${stake(p.maxVotingStake)} adds no votes.`;
+  return [`Each full ${stake(p.bondUnit)} of stake can give one vote.${limit} A validator may for a while have fewer votes than its stake allows: `
+    + 'a newcomer or a changed key can start with fewer and gain the rest after good service, no one may hold more than a quarter of all '
+    + 'votes, and proven misbehaviour can cut votes to one.'];
+}
+
+/** How the contract rates service (src/p85/quality/Service.sol, classify). */
+function ratingNotes(p: Policy): string[] {
+  const good = percent(p.healthyRate);
+  const poor = percent(p.poorRate);
+  return [
+    'Ratings are from the last election. Signatures are rated on a full sample of recent blocks, using a certified lower and upper estimate '
+      + 'from what different validators recorded, not the plain count shown here. Nobody is rated good unless the sample is full and '
+      + 'the validators who recorded it hold more than half of the votes.',
+    `“Good”: signatures at least ${good} by the lower estimate, and at least ${p.turnMin} turns of each kind with ${good} or more done. `
+      + `“Below the limit”: signatures at most ${poor} by the upper estimate, or at least ${p.turnMin} turns of one kind missed with ${poor} `
+      + 'or less done. Missed consensus turns count only if those who took over after them hold at least a third of all votes.',
+  ];
 }
 
 export function applicantsCard(q: QualityModel, d: QualityDeps): HTMLElement {
@@ -121,12 +147,13 @@ export function applicantsCard(q: QualityModel, d: QualityDeps): HTMLElement {
     incomplete: () => 'application not complete',
     leaving: () => 'is leaving',
     stake: () => `stake below the minimum of ${stake(q.policy.minBond)}`,
-    penalty: (a) => `paused after poor service until ${d.utc(a.offer.eligibleTime)} and round ${a.offer.eligibleProgress}`,
+    penalty: (a) => `paused after poor service until certified time ${d.utc(a.offer.eligibleTime)} and round ${a.offer.eligibleProgress}`,
     'one-election': () => 'has to wait one more election',
   };
   const rows = applicants(q).map((a) => [
     h('strong', { 'data-offer': String(a.offer.id) }, `#${a.offer.id}`),
     stake(a.offer.principal),
+    stake(ceiling(q.policy, a.offer.principal)),
     a.place === null ? '—' : String(a.place),
     a.place === null ? h('span', {}, d.badge('Not eligible now', 'warn'), h('div', { class: 'muted' }, a.waits.map((w) => why[w](a)).join('; ')))
       : d.badge('Eligible', 'good'),
@@ -134,7 +161,7 @@ export function applicantsCard(q: QualityModel, d: QualityDeps): HTMLElement {
   return d.card('Applicants', `${rows.length} waiting`, 'wide quality-applicants',
     rows.length ? h('div', {},
       h('p', { class: 'what' }, h('span', { class: 'badge hypo' }, 'Preview'),
-        ' Who would be considered next: larger stake first, then whoever applied earlier. Nothing is decided until an election, which also limits how much may change at once.'),
-      table(['Applicant', 'Stake', 'Place in line', 'Status'], rows))
+        ' Who would be considered next: larger full stake first, then whoever applied earlier. Nothing is decided until an election, which also limits how much may change at once. A newcomer may start with fewer votes than its stake allows.'),
+      table(['Applicant', 'Stake locked', 'Counts for votes', 'Place in line', 'Status'], rows))
       : note('Nobody is waiting to become a validator.'));
 }

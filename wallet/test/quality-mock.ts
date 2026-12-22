@@ -1,8 +1,8 @@
-/** Test support: an ABI encoder (the page only decodes) and the registry's measured-service answers: real ones from fixtures/measured-service.json,
- * which the tests also change to reach cases that network did not show. */
+/** Test support: an ABI encoder and the registry's measured-service answers: recorded ones (names replaced) from
+ * fixtures/measured-service.json, which the tests also change to reach cases that network did not show. */
 import { readFileSync } from 'node:fs';
 
-import { decode, parseSignature, parseTuple, selectorOf, type AbiType } from '../src/pos/abi.js';
+import { decode, encodeOutputs, keccakHex, parseSignature, parseTuple, selectorOf, type AbiType } from '../src/pos/abi.js';
 import { FN, type FnName } from '../src/pos/contracts.js';
 import { hex, unhex } from '../src/hex.js';
 
@@ -80,7 +80,20 @@ export function fixture(snapshot: Snapshot): Fixture {
   return { block, ...Object.fromEntries(QUALITY_READS.map((n, i) => [KEYS[i], decode(FN[n].out, returns[n]!)])) } as unknown as Fixture;
 }
 
-export const answer = (f: Fixture, name: FnName): string => encodeOut(FN[name].out, f[KEYS[QUALITY_READS.indexOf(name)]!]);
+/** what the registry's status says about its policy */
+export const policyDigest = (policy: Fields): string =>
+  keccakHex(`${keccakHex(`0x${hex(new TextEncoder().encode('unicity.vr.policy.v1'))}`)}${encodeOutputs(FN.vrQualityPolicy.out, policy as never).slice(2)}`);
+
+export const answer = (f: Fixture, name: FnName): string => encodeOut(FN[name].out,
+  name === 'vrQualityStatus' ? { ...f.status, policyDigest: policyDigest(f.policy) } : f[KEYS[QUALITY_READS.indexOf(name)]!]);
+
+/** Changes a recorded answer (that network had no ceiling) to a policy where at most 200 UCT counts: two votes each, and the second
+ * validator has one vote for now although its stake allows two. */
+export function capped(f: Fixture): Fixture {
+  f.policy.maxVotingStake = 200n * 10n ** 18n;
+  f.assignment.seats.forEach((s, i) => { s.weight = s.rawWeight = i === 1 ? 1n : 2n; });
+  return f;
+}
 
 /** Four applicants added to a recorded answer (that network had none): two who can be picked, one incomplete, one paused. */
 export function withApplicants(f: Fixture): Fixture {

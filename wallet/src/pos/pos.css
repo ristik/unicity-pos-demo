@@ -65,6 +65,7 @@ tr.new td { background: color-mix(in srgb, var(--run) 14%, transparent); }
 .pos.quality-view > div:empty { display: none; }
 .pos.quality-view table.stacked td { font-variant-numeric: tabular-nums; }
 .pos.quality-view > div > .card { height: 100%; box-sizing: border-box; }
+.pos.quality-view > div > .banner { margin: 0; }
 @media (max-width: 700px) {
   /* each row becomes a small card with labelled values */
   table.stacked thead { display: none; }

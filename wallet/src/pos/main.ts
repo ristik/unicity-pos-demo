@@ -27,7 +27,7 @@ import {
 import { custodyCard, configCard, governanceCard, identitiesCard as vrIdentitiesCard, moduleCard, outputCard, type Deps, type VrLogs } from './vrcards.js';
 import { readVr, readVrPointers, type VrModel } from './vr.js';
 import { check, fraction, predicates, quorumView, SEL_REASON, select, type Member } from './rules.js';
-import { readQuality, type QualityModel } from './quality.js';
+import { Service } from './quality.js';
 import { applicantsCard, lastElectionCard, nextElectionCard, validatorsCard, type QualityDeps } from './qualitycards.js';
 
 installFetchTrace();
@@ -60,11 +60,8 @@ let vr: VrModel | null = null;
 let vrChecked = false;
 let lastVr = 0;
 const vrLogs: VrLogs = { vr: [], module: [], identities: [], governance: [] };
-/** measured validator service: null for an older registry or without a PoS registry (the old page stays as it is) */
-let quality: QualityModel | null = null;
-/** when the registry last answered that it has no such views */
-let lastNoQuality = 0;
-let qualityLogs: CallRecord[] = [];
+/** which kind of registry this is, and for one with measured service the last reading that passed the checks */
+const service = new Service();
 let trustTrace: Trace | undefined;
 let freshEpoch: bigint | null = null;
 const logs: Record<'clock' | 'committee' | 'election' | 'identities' | 'params' | 'rewardPool' | 'discover', CallRecord[]> =
@@ -514,13 +511,14 @@ function theme(next?: string): void {
 theme();
 
 function header(): HTMLElement {
+  const quality = service.model;
   const k = (quality ? { block: quality.block, ...quality.status.nowClock, at: quality.at } : null) ?? clock ?? (vr ? { block: vr.block, progress: vr.progress, ucTime: vr.ucTime, at: vr.at } : null);
   const errs = [...errors.entries()];
   return h('header', {},
     h('h1', {}, 'Unicity PoS visualizer'),
-    h('span', { class: 'live muted' }, !k ? 'connecting…' : quality ? `block ${k.block} · ${utc(k.ucTime)}` : `block ${k.block} · progress ${k.progress} · UC ${utc(k.ucTime)}`),
+    h('span', { class: 'live muted' }, !k ? 'connecting…' : quality ? `block ${k.block} · certified time ${utc(k.ucTime)}` : `block ${k.block} · progress ${k.progress} · UC ${utc(k.ucTime)}`),
     k ? h('span', { class: 'muted', 'data-ago': String(k.at) }, '') : '',
-    quality ? badge('proof of stake', 'good') : vr ? badge(vr.mode === 'poa' ? 'module: PoA (the intermediate mode before PoS)' : vr.mode === 'pos' ? 'module: PoS' : 'module: other', vr.mode === 'poa' ? 'warn' : 'good') : '',
+    quality ? badge(errors.has('Validator service') ? 'out of date' : 'proof of stake', errors.has('Validator service') ? 'warn' : 'good') : vr ? badge(vr.mode === 'poa' ? 'module: PoA (the intermediate mode before PoS)' : vr.mode === 'pos' ? 'module: PoS' : 'module: other', vr.mode === 'poa' ? 'warn' : 'good') : '',
     errs.length ? h('span', { class: 'err', title: errs.map(([a, b]) => `${a}: ${b}`).join('\n') }, `⚠ ${errs.length} read error${errs.length > 1 ? 's' : ''} (backing off)`) : '',
     h('nav', {},
       h('span', { class: 'muted' }, `${chain.sent} requests · poll ${POLL_MS / 1000} s`),
@@ -538,15 +536,26 @@ root.replaceChildren(slots.header, mainEl, footer);
 
 function renderVr(): void {
   const none = h('div');
-  if (quality) {
-    slots.vrNote.replaceChildren(errors.has('Validator service') ? readError('Validator service', 'Validator service') : none);
-    slots.vrModule.replaceChildren(nextElectionCard(quality, qualityDeps));
-    slots.vrOutput.replaceChildren(lastElectionCard(quality, qualityDeps));
-    slots.vrGov.replaceChildren();
-    slots.vrConfig.replaceChildren(validatorsCard(quality, qualityDeps));
-    slots.vrIdent.replaceChildren(applicantsCard(quality, qualityDeps));
-    slots.vrCustody.replaceChildren(drawer('quality', ['All of the above comes from these five views of the validator registry, read at one block.'], qualityLogs));
-    for (const k of ['committee', 'election', 'params', 'identities'] as const) slots[k].replaceChildren();
+  if (service.kind !== 'old') {
+    const quality = service.model;
+    const issue = errors.get('Validator service');
+    for (const k of ['vrModule', 'vrOutput', 'vrGov', 'vrConfig', 'vrIdent', 'vrCustody', 'committee', 'election', 'params', 'identities'] as const) slots[k].replaceChildren();
+    if (service.kind === 'unsupported') {
+      slots.vrNote.replaceChildren(card('Validators', 'not supported', 'wide', h('p', { class: 'what' },
+        'This network has a newer validator registry that does not choose validators by stake (proof of authority) or does not measure their '
+        + 'service. This page cannot show its validator set.'),
+      ...(issue ? [h('p', { class: 'err' }, issue)] : [])));
+    } else if (!quality) {
+      slots.vrNote.replaceChildren(issue ? readError('Validator service', 'Validator service') : card('Validator registry', 'loading…', 'vr-note'));
+    } else {
+      slots.vrNote.replaceChildren(issue ? h('div', { class: 'banner warn', 'data-quality': 'stale' },
+        h('strong', {}, `Out of date: this is the state at block ${quality.block}. `), `The newest state could not be read (${issue.slice(0, 200)}).`) : none);
+      slots.vrModule.replaceChildren(nextElectionCard(quality, qualityDeps));
+      slots.vrOutput.replaceChildren(lastElectionCard(quality, qualityDeps));
+      slots.vrConfig.replaceChildren(validatorsCard(quality, qualityDeps));
+      slots.vrIdent.replaceChildren(applicantsCard(quality, qualityDeps));
+      slots.vrCustody.replaceChildren(drawer('quality', ['All of the above comes from these five views of the validator registry, read at one block.'], service.log));
+    }
     return;
   }
   if (!vr) {
@@ -581,11 +590,12 @@ function render(): void {
   const active = document.activeElement as HTMLElement | null;
   const k = active?.dataset?.k;
   slots.header.replaceChildren(header());
-  mainEl.classList.toggle('quality-view', quality !== null);
+  const quality = service.model;
+  mainEl.classList.toggle('quality-view', service.kind !== 'old');
   footer.textContent = quality ? `Read-only: nothing is sent. Elections, validators and applicants are read from the contracts at block ${quality.block}.` : FOOTER_OLD;
   renderVr();
   if (errors.has('Deployment')) slots.vrNote.append(readError('PoS deployment', 'Deployment'));
-  const legacy = !quality && (!vr || vr.mode === 'pos');
+  const legacy = service.kind === 'old' && (!vr || vr.mode === 'pos');
   slots.committee.replaceChildren(...(legacy ? [section('Committee now', committeeCard, 'Clock', 'Committee now')] : []));
   slots.election.replaceChildren(...(legacy ? [section('Election', electionCard, 'Clock', 'Meta-parameters', 'Election')] : []));
   slots.params.replaceChildren(...(legacy ? [section('Meta-parameters', paramsCard, 'Meta-parameters')] : []));
@@ -722,16 +732,6 @@ async function readVrTier(now: number): Promise<void> {
   if (m) Object.assign(vrLogs, logs);
 }
 
-/** Measured validator service, read every poll. An older registry is asked again only every SLOW_MS. A failed read keeps the last
- * complete snapshot. */
-async function readQualityTier(now: number): Promise<void> {
-  if (!quality && now - lastNoQuality < SLOW_MS) return;
-  const log: CallRecord[] = [];
-  quality = await readQuality(chain, log);
-  qualityLogs = log;
-  if (!quality) lastNoQuality = Date.now();
-}
-
 function lookupRewardPool(now: number): void {
   const read = published?.readLegacyRewardPool;
   if (!read || legacyRewardPool !== undefined || now < nextRewardPoolLookup) return;
@@ -780,11 +780,10 @@ async function loop(): Promise<void> {
     });
     lookupRewardPool(now);
     // A registry with measured service needs none of the older registry reads (its module metadata has another layout).
-    await tier('Validator service', () => readQualityTier(now));
-    if (quality) errors.delete('Validator registry');
-    else await tier('Validator registry', () => readVrTier(now));
+    await tier('Validator service', () => service.poll(chain));
+    if (service.kind === 'old') await tier('Validator registry', () => readVrTier(now));
     usePosAddresses();
-    const legacy = !quality && (!vr || vr.mode === 'pos');
+    const legacy = service.kind === 'old' && (!vr || vr.mode === 'pos');
     if (legacy && (!params || now - lastParams > PARAMS_MS) && await tier('Meta-parameters', readParamsTier)) lastParams = now;
     if (legacy && chain.addresses.rewardPool && (!reward || errors.has('Reward pool') || now - lastReward > PARAMS_MS)
       && await tier('Reward pool', readRewardTier)) lastReward = now;

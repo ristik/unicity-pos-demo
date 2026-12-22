@@ -1,33 +1,40 @@
 /**
  * What a registry that measures validator service says about the validators: five views of the ValidatorRegistry (contracts:
- * src/vr/Quality.sol), all read at one block. An older registry does not have these views; the caller then keeps the old page.
- * The page shows what the contracts return. The only thing worked out here is the preview order of waiting applicants.
+ * src/vr/Quality.sol), all read at one block and checked before anything is shown. An older registry does not have these views; the
+ * caller then keeps the old page. The page shows what the contracts return. The only things worked out here are the preview order of
+ * waiting applicants and how many votes a stake allows.
  */
-import type { CallRecord, Chain } from './chain.js';
-import type { FnName } from './contracts.js';
+import { RpcError } from '../evm.js';
+import { encodeOutputs, keccakHex } from './abi.js';
+import { hex } from '../hex.js';
+import { EmptyReply, type CallRecord, type Chain } from './chain.js';
+import { SLOW_MS } from './config.js';
+import { FN, type FnName } from './contracts.js';
 
 // The field names are those of the ABI strings in contracts.ts, so a decoded value is one of these as it is (only the used fields).
 interface Clock { progress: bigint; ucTime: bigint }
 export interface Status {
   health: bigint; caughtUp: boolean; acknowledged: boolean; acknowledgedDigest: string; openOutput: string; pendingPair: string;
-  nowClock: Clock; dueProgress: bigint; dueTime: bigint;
+  nowClock: Clock; dueProgress: bigint; dueTime: bigint; policyDigest: string;
 }
-export interface Policy { turnMin: bigint; minBond: bigint; bondUnit: bigint; poorRate: { num: bigint; den: bigint }; healthyRate: { num: bigint; den: bigint } }
-export interface Seat { id: bigint; weight: bigint; payee: string; principal: bigint }
-export interface Assignment { assignmentId: string; rootEpoch: bigint; shardEpoch: bigint; seats: Seat[] }
+type Rate = { num: bigint; den: bigint };
+export interface Policy { turnMin: bigint; minBond: bigint; bondUnit: bigint; maxVotingStake: bigint; poorRate: Rate; healthyRate: Rate }
+/** `weight` is the votes the validator has; `rawWeight` the votes its stake backs at present, before the total is scaled */
+export interface Seat { id: bigint; weight: bigint; rawWeight: bigint; payee: string; principal: bigint }
+export interface Assignment { assignmentId: string; assignmentDigest: string; rootEpoch: bigint; shardEpoch: bigint; seats: Seat[] }
 export interface Offer {
   id: bigint; principal: bigint; completeAt: { blockNumber: bigint; counter: bigint };
   eligible: boolean; exitPending: boolean; deferNext: boolean; eligibleProgress: bigint; eligibleTime: bigint;
 }
 /** excluded and underbonded are bit masks over the current validators, in assignment order */
-export interface Queue { offers: Offer[]; excluded: bigint; underbonded: bigint }
+export interface Queue { offers: Offer[]; removals: unknown[]; excluded: bigint; underbonded: bigint }
 export interface Row { inclusions: bigint; rootTurns: bigint; rootSuccesses: bigint; evmTurns: bigint; evmSuccesses: bigint }
 /** bit masks over the judged validators, in assignment order */
 export interface Classes { healthy: bigint; poor: bigint; unmeasured: bigint; silent: bigint; poorVotes: bigint; poorRoot: bigint; poorEvm: bigint }
 export interface LastElection {
   exists: boolean;
-  assessment: { predecessor: string; evaluatedAt: Clock; mode: bigint; reason: bigint; classes: Classes; departures: bigint[] };
-  evidence: { rootEpoch: bigint; shardEpoch: bigint; assignmentDigest: string; samples: bigint; rows: Row[] };
+  assessment: { predecessor: string; evaluatedAt: Clock; mode: bigint; outcome: bigint; reason: bigint; classes: Classes; departures: bigint[] };
+  evidence: { rootEpoch: bigint; shardEpoch: bigint; assignmentDigest: string; n: bigint; samples: bigint; rows: Row[] };
   evaluatedSeats: Seat[];
 }
 
@@ -41,25 +48,109 @@ export interface QualityModel {
   last: LastElection;
 }
 
-/** Returns null for a registry without the measured-service views (they revert, or there is no registry and the answer is empty) and
- * for one whose election is not by stake (no minimum bond). Any other failed read throws. */
-export async function readQuality(c: Chain, log: CallRecord[] = []): Promise<QualityModel | null> {
+const hexText = (s: string): string => hex(new TextEncoder().encode(s));
+
+// ---- checks ------------------------------------------------------------------------------------------------------------------------------------
+const need = (ok: boolean, what: string): void => {
+  if (!ok) throw new Error(`Unexpected data from the registry: ${what}`);
+};
+/** certified UC seconds that can be shown as a date */
+const isTime = (t: bigint): boolean => t <= 253_402_300_799n;
+const increasing = (ids: bigint[]): boolean => ids.every((id, i) => id > (i ? ids[i - 1]! : 0n));
+const within = (mask: bigint, n: number): boolean => mask >> BigInt(n) === 0n;
+
+function checkSeats(seats: Seat[], what: string): void {
+  need(seats.length >= 4 && seats.length <= 16, `${what}: ${seats.length} validators`);
+  need(increasing(seats.map((s) => s.id)), `${what}: validator order`);
+  need(seats.every((s) => s.weight > 0n && s.weight <= 65536n), `${what}: votes`);
+}
+
+function check(q: QualityModel): void {
+  const { status: s, policy: p, assignment: a, queue, last } = q;
+  need(s.health <= 3n, 'health');
+  need([s.nowClock.ucTime, s.dueTime].every(isTime), 'time');
+  need(p.bondUnit > 0n && p.maxVotingStake >= p.bondUnit && p.maxVotingStake >= p.minBond, 'stake limits');
+  need([p.poorRate, p.healthyRate].every((r) => r.den > 0n && r.num <= r.den), 'limits');
+  need(p.poorRate.num * p.healthyRate.den < p.healthyRate.num * p.poorRate.den && p.turnMin > 0n, 'limits');
+  checkSeats(a.seats, 'current set');
+  need(a.assignmentDigest === s.acknowledgedDigest, 'status and current set disagree');
+  need(queue.offers.length <= 20 && increasing(queue.offers.map((o) => o.id)), 'applicants');
+  need(queue.offers.every((o) => isTime(o.eligibleTime)), 'applicant time');
+  need(queue.removals.length <= 4 && within(queue.excluded, a.seats.length) && within(queue.underbonded, a.seats.length), 'queue');
+  if (!last.exists) return;
+  const { assessment: x, evidence: e, evaluatedSeats: judged } = last;
+  checkSeats(judged, 'last election');
+  const n = judged.length;
+  need(e.n === BigInt(n) && e.rows.length === n && x.departures.length === n, 'last election: lengths differ');
+  need(x.mode <= 2n && x.outcome <= 3n && x.reason <= 4n && x.departures.every((d) => d <= 7n), 'last election: unknown value');
+  need(x.evaluatedAt.progress <= s.nowClock.progress && x.evaluatedAt.ucTime <= s.nowClock.ucTime, 'last election is later than now');
+  need(Object.values(x.classes).every((m) => within(m as bigint, n)), 'last election: ratings');
+  need(e.rows.every((r) => r.inclusions <= e.samples && r.rootSuccesses <= r.rootTurns && r.evmSuccesses <= r.evmTurns), 'last election: counts');
+}
+
+// ---- reading -----------------------------------------------------------------------------------------------------------------------------------
+/** The call says there is no such function: nothing came back, or a revert without any reason. */
+const missing = (e: unknown): boolean => e instanceof EmptyReply
+  || (e instanceof RpcError && /execution reverted/i.test(e.message) && (e.data === undefined || e.data === '0x'));
+/** A registry of the new kind that was set up without service measurement refuses these views with Error("quality facet"). */
+const unmeasured = (e: unknown): boolean => e instanceof RpcError && (e.data ?? '').startsWith('0x08c379a0') && e.data!.includes(hexText('quality facet'));
+
+/** `old`: the registry has neither of the first two views (or there is no registry). `unsupported`: a registry of the new kind that
+ * does not choose validators by stake (proof of authority) or does not measure service. Everything else that goes wrong throws. */
+export async function readQuality(c: Chain, log: CallRecord[] = []): Promise<QualityModel | 'old' | 'unsupported'> {
   const block = BigInt(await c.raw<string>('eth_blockNumber'));
   const read = async <T>(name: FnName): Promise<T> => (await c.call(name, [], log, block)) as unknown as T;
   let status: Status;
   try {
     status = await read<Status>('vrQualityStatus');
   } catch (e) {
-    if (e instanceof Error && /revert|ABI: read past the end \(32 > 0\)/i.test(e.message)) return null;
+    if (unmeasured(e)) return 'unsupported';
+    if (!missing(e)) throw e;
+    try {
+      await read('vrQualityPolicy');
+    } catch (second) {
+      if (missing(second)) return 'old';
+      throw second;
+    }
     throw e;
   }
   const policy = await read<Policy>('vrQualityPolicy');
-  if (policy.minBond === 0n) return null;
+  // the status carries the policy's digest: the two views and the layout read here agree
+  const encoded = encodeOutputs(FN.vrQualityPolicy.out, policy as never).slice(2);
+  need(keccakHex(`${keccakHex(hexText('unicity.vr.policy.v1'))}${encoded}`) === status.policyDigest, 'policy digest');
+  if (policy.minBond === 0n) return 'unsupported';
   const assignment = await read<Assignment>('vrQualityAssignment');
   const queue = await read<Queue>('vrQualityQueue');
   const last = await read<LastElection>('vrLastAssessment');
-  return { block, at: Date.now(), status, policy, assignment, queue, last };
+  const q = { block, at: Date.now(), status, policy, assignment, queue, last };
+  check(q);
+  return q;
 }
+
+/** What is known about the registry. A verified reading is never given up: a later failure keeps it, and the caller shows it as old. */
+export class Service {
+  kind: 'unknown' | 'old' | 'measured' | 'unsupported' = 'unknown';
+  model: QualityModel | null = null;
+  log: CallRecord[] = [];
+  private asked = 0;
+
+  async poll(c: Chain, now = Date.now()): Promise<void> {
+    if (this.kind === 'old' || (this.kind === 'unsupported' && now - this.asked < SLOW_MS)) return;
+    const log: CallRecord[] = [];
+    const r = await readQuality(c, log);
+    if (typeof r === 'string' && this.model) throw new Error('The registry no longer answers as it did before');
+    this.asked = now;
+    if (typeof r === 'string') this.kind = r;
+    else {
+      this.kind = 'measured';
+      this.model = r;
+      this.log = log;
+    }
+  }
+}
+
+/** The votes a stake allows: stake above the policy's ceiling does not count. */
+export const votesAllowed = (p: Policy, principal: bigint): bigint => (principal < p.maxVotingStake ? principal : p.maxVotingStake) / p.bondUnit;
 
 /** Whether the last election judged the validators that are active now. */
 export function freshness(q: QualityModel): 'none' | 'current' | 'older' {

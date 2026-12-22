@@ -6,7 +6,7 @@
  */
 import { Evm } from '../evm.js';
 import { sleep } from '../hex.js';
-import { decode, encodeArgs, parseSignature, selectorOf, type Arg, type Value } from './abi.js';
+import { decode, decodeExact, encodeArgs, parseSignature, selectorOf, type Arg, type Value } from './abi.js';
 import { FN, type FnName, type Role } from './contracts.js';
 
 export interface CallRecord {
@@ -23,6 +23,13 @@ export interface CallRecord {
 
 export type Addresses = Record<Role, string>;
 
+
+/** An eth_call that returned nothing: there is no such contract or function. */
+export class EmptyReply extends Error {
+  constructor() {
+    super('empty reply');
+  }
+}
 export class Chain {
   readonly evm: Evm;
   private last = 0;
@@ -70,7 +77,11 @@ export class Chain {
     const t0 = performance.now();
     try {
       const ret = await this.raw<string>('eth_call', [{ to: address, data }, typeof tag === 'bigint' ? `0x${tag.toString(16)}` : tag]);
-      const v = decode(fn.out, ret);
+      if (fn.maxBytes !== undefined) {
+        if (ret === '0x') throw new EmptyReply();
+        if (ret.length > 2 + 2 * fn.maxBytes) throw new Error('the reply is larger than this view can be');
+      }
+      const v = fn.maxBytes === undefined ? decode(fn.out, ret) : decodeExact(fn.out, ret);
       rec.value = v;
       if (fn.immutable) this.cache.set(key, v);
       return v as T;

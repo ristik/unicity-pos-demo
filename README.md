@@ -13,7 +13,7 @@ Two browser demos run on the public Unicity testnet. Use disposable keys and tes
 
 ### Inspect the validator registry
 
-Open the [PoS registry](https://pos.staging.unicity.network/demo/pos.html). This page is read-only. Check the active election module, then compare the current committee, stakes and voting thresholds with the signed trust-base history. Watch the election countdown and the next committee change. Regen12 targets 20-minute epochs. Both the time and progress thresholds must be met. The **what if** controls change only the local calculation. On a network whose validator registry measures validator service, the page instead shows the next and last election, the current validators with their service, and the applicants.
+Open the [PoS registry](https://pos.staging.unicity.network/demo/pos.html). This page is read-only. Check the active election module, then compare the current committee, stakes and voting thresholds with the signed trust-base history. Watch the election countdown and the next committee change. Regen12 targets 20-minute epochs. Both the time and progress thresholds must be met. The **what if** controls change only the local calculation. On a network whose validator registry measures validator service, the page instead shows the next and last election, the current validators (locked stake, the part that counts for votes, actual votes and service), and the applicants. That view needs a registry that chooses validators by stake.
 
 ## Public testnet
 
