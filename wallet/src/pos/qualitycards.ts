@@ -28,7 +28,7 @@ const REASON = [
   'A change to the validators or their votes was chosen.',
   'No change was made.',
   'No change was needed.',
-  'A change was wanted, but no allowed new set could be formed.',
+  'A change was wanted, but this election found none that is allowed. It tries a limited number of options, and the next election continues.',
   'A new set was chosen, but its stake could not be locked.',
 ];
 const DEPARTURE = ['', 'proven misbehaviour', 'stake too small', 'removed by governance', 'poor service', 'left, or withdrew its application',
