@@ -25,6 +25,21 @@ const FEES = 'uint64 baseFeeFloor,uint64 changeDenominator,address feeCollector'
 
 const f = (contract: Role, sig: string, out: string, extra: Partial<Fn> = {}): Fn => ({ contract, sig, out, ...extra });
 
+// Regen13 measured-service quality read surface (contracts 21b4d7749: src/vr/Quality.sol, QualityGateFacet.sol, QualityQueueFacet.sol, QualityHistoryFacet.sol)
+const Q_CLOCK = 'uint64 progress,uint64 ucTime';
+const Q_INTERVAL = 'uint64 rounds,uint64 ucSeconds';
+const Q_RATE = 'uint16 num,uint16 den';
+const Q_POSITION = 'uint64 blockNumber,uint64 counter';
+const Q_SEAT = 'uint64 id,uint64 generation,uint64 weight,uint64 rawWeight,bytes32 rootNodeWord,bytes32 rootKeyHash,bytes32 evmNodeWord,bytes32 evmKeyHash,address payee,bytes32 exposureDigest,uint256 principal';
+const Q_ROW = 'uint16 inclusions,uint16 lowerNum,uint16 lowerDen,uint16 upperNum,uint16 upperDen,uint8 rootTurns,uint8 rootSuccesses,uint32 nextCollectorWeight,uint8 evmTurns,uint8 evmSuccesses';
+const Q_CLASSES = 'uint16 healthy,uint16 poor,uint16 unmeasured,uint16 silent,uint16 poorVotes,uint16 poorRoot,uint16 poorEvm';
+const Q_ASSESSMENT = `uint64 attempt,bytes32 resultId,bytes32 predecessor,(${Q_CLOCK}) evaluatedAt,uint32 policyId,bytes32 policyDigest,bytes32 evidenceDigest,bytes32 queueDigest,uint8 mode,uint8 outcome,uint8 reason,(${Q_CLASSES}) classes,uint8[] departures`;
+const Q_EVIDENCE = `bytes32 origin,bytes32 trHash,bytes32 statHash,uint64 authorizedRound,uint8 profile,uint64 rootEpoch,uint64 shardEpoch,uint64 observationRound,bytes32 assignmentDigest,uint8 n,uint16 samples,uint64 collectorWeight,(${Q_ROW})[] rows`;
+const Q_OFFER = `uint64 id,uint64 generation,uint256 principal,bytes32 bindingRef,bytes32 consentDigest,bytes32 lotsDigest,(${Q_POSITION}) completeAt,bool eligible,bool exitPending,(${Q_POSITION}) exitAt,uint64 removals,uint256 eligibleProgress,uint256 eligibleTime,bool deferNext`;
+const Q_CHANGE_REF = 'uint64 changeId,uint64 id,uint64 scheduledAt,uint64 scheduledTime,bytes32 payloadHash';
+const Q_QUEUE = `(${Q_OFFER})[] offers,(${Q_CHANGE_REF})[] removals,uint16 excluded,uint16 underbonded`;
+export const Q_POLICY_OUT = `uint32 policyId,bytes32 moduleTag,bytes32 economicDigest,uint8 profile,uint8 turns,uint8 collectorMin,uint8 turnMin,uint8 horizonFactor,uint8 gapFactor,uint8 gapOffset,(${Q_INTERVAL}) regular,(${Q_INTERVAL}) emergencyMin,uint8 minSeats,uint8 maxSeats,uint8 maxOffers,uint8 maxLots,uint128 bondUnit,uint128 minBond,uint64 maxVotes,(${Q_RATE}) shareCap,(${Q_RATE}) poorRate,(${Q_RATE}) healthyRate,(${Q_RATE}) turnover,uint8 otherPoorMax,(${Q_RATE}) routineDistance,(${Q_RATE}) repairDistance,uint8 firstExclusion,uint8 maxExclusion,uint8 newcomerDeferral`;
+
 export const FN = {
   // SealRegistry (fixed address): the authenticated root clock and record log
   progress: f('registry', 'progress()', 'uint64', { src: 'SealRegistry.sol:531' }),
@@ -121,6 +136,13 @@ export const FN = {
   msSignersPending: f('multisig', 'signersPending()', 'bool', { src: 'FoundationMultisig.sol:43' }),
   msNotBeforeProgress: f('multisig', 'nextNotBeforeProgress()', 'uint64', { src: 'FoundationMultisig.sol:44' }),
   msNotBeforeTime: f('multisig', 'nextNotBeforeTime()', 'uint64', { src: 'FoundationMultisig.sol:45' }),
+
+  // ValidatorRegistry quality facet (regen13 measured service)
+  vrQualityStatus: f('vr', 'qualityStatus()', `uint8 health,bool operational,bool caughtUp,bool acknowledged,bytes32 acknowledgedDigest,bytes32 openOutput,bytes32 pendingPair,(${Q_CLOCK}) nowClock,(${Q_CLOCK}) lastAck,(${Q_CLOCK}) lastAttempt,uint256 dueProgress,uint256 dueTime,(${Q_INTERVAL}) regular,(${Q_INTERVAL}) emergencyMin,uint32 policyId,bytes32 policyDigest`, { src: 'QualityGateFacet.sol:172' }),
+  vrQualityPolicy: f('vr', 'qualityPolicy()', Q_POLICY_OUT, { src: 'QualityGateFacet.sol:138' }),
+  vrQualityAssignment: f('vr', 'qualityAssignment()', `bytes32 assignmentId,uint64 rootEpoch,uint64 shardEpoch,bytes32 assignmentDigest,(${Q_SEAT})[] seats`, { src: 'QualityQueueFacet.sol:202' }),
+  vrQualityQueue: f('vr', 'qualityQueue()', `(${Q_QUEUE})`, { src: 'QualityQueueFacet.sol:315' }),
+  vrLastAssessment: f('vr', 'lastAssessment()', `bool exists,(${Q_ASSESSMENT}) assessment,(${Q_EVIDENCE}) evidence,(${Q_SEAT})[] evaluatedSeats,(${Q_QUEUE}) evaluatedQueue`, { src: 'QualityHistoryFacet.sol:109' }),
 
   // custody, reached through VR (the liability holder of the PoS generation)
   custodyElection: f('custody', 'election()', 'address', { src: 'CustodyStorage.sol:219' }),

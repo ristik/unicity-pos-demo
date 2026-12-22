@@ -1,0 +1,133 @@
+{
+  "note": "Recorded regen13 measured-service fixture for the demo tests (no live RPC, no keys, no transactions). Values follow the testnet profile in the regen13 interface spec; all reads are served at pinned block 146.",
+  "block": "146",
+  "policy": {
+    "policyId": "7",
+    "moduleTag": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "economicDigest": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "profile": "1",
+    "turns": "4",
+    "collectorMin": "4",
+    "turnMin": "4",
+    "horizonFactor": "2",
+    "gapFactor": "1",
+    "gapOffset": "0",
+    "regular": { "rounds": "600", "ucSeconds": "1200" },
+    "emergencyMin": { "rounds": "600", "ucSeconds": "1200" },
+    "minSeats": "4",
+    "maxSeats": "16",
+    "maxOffers": "20",
+    "maxLots": "1",
+    "bondUnit": "1000000000000000000",
+    "minBond": "10000000000000000000000",
+    "maxVotes": "65536",
+    "shareCap": { "num": "1", "den": "4" },
+    "poorRate": { "num": "1", "den": "2" },
+    "healthyRate": { "num": "7", "den": "8" },
+    "turnover": { "num": "1", "den": "4" },
+    "otherPoorMax": "1",
+    "routineDistance": { "num": "1", "den": "2" },
+    "repairDistance": { "num": "2", "den": "3" },
+    "firstExclusion": "2",
+    "maxExclusion": "8",
+    "newcomerDeferral": "1"
+  },
+  "status": {
+    "health": "0",
+    "operational": true,
+    "caughtUp": true,
+    "acknowledged": true,
+    "acknowledgedDigest": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "openOutput": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "pendingPair": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "nowClock": { "progress": "4200", "ucTime": "1000050" },
+    "lastAck": { "progress": "4000", "ucTime": "999000" },
+    "lastAttempt": { "progress": "4000", "ucTime": "999000" },
+    "dueProgress": "4600",
+    "dueTime": "1000200",
+    "regular": { "rounds": "600", "ucSeconds": "1200" },
+    "emergencyMin": { "rounds": "600", "ucSeconds": "1200" },
+    "policyId": "7",
+    "policyDigest": "0x3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "assignment": {
+    "assignmentId": "0x4444444444444444444444444444444444444444444444444444444444444444",
+    "rootEpoch": "12",
+    "shardEpoch": "34",
+    "assignmentDigest": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "seats": [
+      { "id": "1", "generation": "2", "weight": "50000", "rawWeight": "52000", "rootNodeWord": "0x0100000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111101", "evmNodeWord": "0x0100000000000000000000000000000000000000000000000000000000000001", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111201", "payee": "0x0000000000000000000000000000000000001001", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "50000000000000000000000" },
+      { "id": "2", "generation": "1", "weight": "40000", "rawWeight": "40000", "rootNodeWord": "0x0200000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111102", "evmNodeWord": "0x0200000000000000000000000000000000000000000000000000000000000002", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111202", "payee": "0x0000000000000000000000000000000000001002", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "40000000000000000000000" },
+      { "id": "3", "generation": "1", "weight": "30000", "rawWeight": "30000", "rootNodeWord": "0x0300000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111103", "evmNodeWord": "0x0300000000000000000000000000000000000000000000000000000000000003", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111203", "payee": "0x0000000000000000000000000000000000001003", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "30000000000000000000000" },
+      { "id": "4", "generation": "1", "weight": "20000", "rawWeight": "20000", "rootNodeWord": "0x0400000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111104", "evmNodeWord": "0x0400000000000000000000000000000000000000000000000000000000000004", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111204", "payee": "0x0000000000000000000000000000000000001004", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "20000000000000000000000" }
+    ]
+  },
+  "queue": {
+    "offers": [
+      { "id": "1", "generation": "2", "principal": "50000000000000000000000", "bindingRef": "0x0100000000000000000000000000000000000000000000000000000000000000", "consentDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "lotsDigest": "0x0100000000000000000000000000000000000000000000000000000000000001", "completeAt": { "blockNumber": "90", "counter": "0" }, "eligible": true, "exitPending": false, "exitAt": { "blockNumber": "0", "counter": "0" }, "removals": "0", "eligibleProgress": "0", "eligibleTime": "0", "deferNext": false },
+      { "id": "10", "generation": "1", "principal": "70000000000000000000000", "bindingRef": "0x1000000000000000000000000000000000000000000000000000000000000000", "consentDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "lotsDigest": "0x1000000000000000000000000000000000000000000000000000000000000001", "completeAt": { "blockNumber": "100", "counter": "1" }, "eligible": true, "exitPending": false, "exitAt": { "blockNumber": "0", "counter": "0" }, "removals": "0", "eligibleProgress": "0", "eligibleTime": "0", "deferNext": false },
+      { "id": "11", "generation": "1", "principal": "70000000000000000000000", "bindingRef": "0x1100000000000000000000000000000000000000000000000000000000000000", "consentDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "lotsDigest": "0x1100000000000000000000000000000000000000000000000000000000000001", "completeAt": { "blockNumber": "99", "counter": "5" }, "eligible": true, "exitPending": false, "exitAt": { "blockNumber": "0", "counter": "0" }, "removals": "0", "eligibleProgress": "0", "eligibleTime": "0", "deferNext": false },
+      { "id": "12", "generation": "1", "principal": "100000000000000000000000", "bindingRef": "0x1200000000000000000000000000000000000000000000000000000000000000", "consentDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "lotsDigest": "0x1200000000000000000000000000000000000000000000000000000000000001", "completeAt": { "blockNumber": "101", "counter": "1" }, "eligible": true, "exitPending": false, "exitAt": { "blockNumber": "0", "counter": "0" }, "removals": "0", "eligibleProgress": "0", "eligibleTime": "0", "deferNext": false },
+      { "id": "13", "generation": "1", "principal": "120000000000000000000000", "bindingRef": "0x1300000000000000000000000000000000000000000000000000000000000000", "consentDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "lotsDigest": "0x1300000000000000000000000000000000000000000000000000000000000001", "completeAt": { "blockNumber": "98", "counter": "0" }, "eligible": false, "exitPending": false, "exitAt": { "blockNumber": "0", "counter": "0" }, "removals": "0", "eligibleProgress": "0", "eligibleTime": "0", "deferNext": false },
+      { "id": "14", "generation": "1", "principal": "90000000000000000000000", "bindingRef": "0x1400000000000000000000000000000000000000000000000000000000000000", "consentDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "lotsDigest": "0x1400000000000000000000000000000000000000000000000000000000000001", "completeAt": { "blockNumber": "97", "counter": "0" }, "eligible": true, "exitPending": false, "exitAt": { "blockNumber": "0", "counter": "0" }, "removals": "0", "eligibleProgress": "0", "eligibleTime": "0", "deferNext": true },
+      { "id": "15", "generation": "1", "principal": "80000000000000000000000", "bindingRef": "0x1500000000000000000000000000000000000000000000000000000000000000", "consentDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "lotsDigest": "0x1500000000000000000000000000000000000000000000000000000000000001", "completeAt": { "blockNumber": "96", "counter": "0" }, "eligible": true, "exitPending": false, "exitAt": { "blockNumber": "0", "counter": "0" }, "removals": "0", "eligibleProgress": "5000", "eligibleTime": "0", "deferNext": false }
+    ],
+    "removals": [
+      { "changeId": "9", "id": "4", "scheduledAt": "4300", "scheduledTime": "1000100", "payloadHash": "0x9999999999999999999999999999999999999999999999999999999999999999" }
+    ],
+    "excluded": "8",
+    "underbonded": "0"
+  },
+  "lastAssessment": {
+    "exists": true,
+    "assessment": {
+      "attempt": "23",
+      "resultId": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "predecessor": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "evaluatedAt": { "progress": "4150", "ucTime": "999900" },
+      "policyId": "7",
+      "policyDigest": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "evidenceDigest": "0x7777777777777777777777777777777777777777777777777777777777777777",
+      "queueDigest": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "mode": "1",
+      "outcome": "2",
+      "reason": "2",
+      "classes": { "healthy": "1", "poor": "10", "unmeasured": "4", "silent": "8", "poorVotes": "10", "poorRoot": "8", "poorEvm": "8" },
+      "departures": ["0", "4", "0", "0"]
+    },
+    "evidence": {
+      "origin": "0x1212121212121212121212121212121212121212121212121212121212121212",
+      "trHash": "0x1313131313131313131313131313131313131313131313131313131313131313",
+      "statHash": "0x1414141414141414141414141414141414141414141414141414141414141414",
+      "authorizedRound": "4150",
+      "profile": "1",
+      "rootEpoch": "12",
+      "shardEpoch": "34",
+      "observationRound": "4140",
+      "assignmentDigest": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "n": "4",
+      "samples": "1000",
+      "collectorWeight": "1000",
+      "rows": [
+        { "inclusions": "1000", "lowerNum": "7", "lowerDen": "8", "upperNum": "7", "upperDen": "8", "rootTurns": "8", "rootSuccesses": "8", "nextCollectorWeight": "0", "evmTurns": "8", "evmSuccesses": "8" },
+        { "inclusions": "400", "lowerNum": "2", "lowerDen": "5", "upperNum": "1", "upperDen": "2", "rootTurns": "8", "rootSuccesses": "7", "nextCollectorWeight": "0", "evmTurns": "8", "evmSuccesses": "7" },
+        { "inclusions": "100", "lowerNum": "0", "lowerDen": "1", "upperNum": "1", "upperDen": "1", "rootTurns": "2", "rootSuccesses": "2", "nextCollectorWeight": "0", "evmTurns": "2", "evmSuccesses": "2" },
+        { "inclusions": "0", "lowerNum": "0", "lowerDen": "1", "upperNum": "0", "upperDen": "1", "rootTurns": "8", "rootSuccesses": "2", "nextCollectorWeight": "50000", "evmTurns": "8", "evmSuccesses": "1" }
+      ]
+    },
+    "evaluatedSeats": [
+      { "id": "1", "generation": "2", "weight": "50000", "rawWeight": "52000", "rootNodeWord": "0x0100000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111101", "evmNodeWord": "0x0100000000000000000000000000000000000000000000000000000000000001", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111201", "payee": "0x0000000000000000000000000000000000001001", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "50000000000000000000000" },
+      { "id": "2", "generation": "1", "weight": "40000", "rawWeight": "40000", "rootNodeWord": "0x0200000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111102", "evmNodeWord": "0x0200000000000000000000000000000000000000000000000000000000000002", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111202", "payee": "0x0000000000000000000000000000000000001002", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "40000000000000000000000" },
+      { "id": "3", "generation": "1", "weight": "30000", "rawWeight": "30000", "rootNodeWord": "0x0300000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111103", "evmNodeWord": "0x0300000000000000000000000000000000000000000000000000000000000003", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111203", "payee": "0x0000000000000000000000000000000000001003", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "30000000000000000000000" },
+      { "id": "4", "generation": "1", "weight": "20000", "rawWeight": "20000", "rootNodeWord": "0x0400000000000000000000000000000000000000000000000000000000000000", "rootKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111104", "evmNodeWord": "0x0400000000000000000000000000000000000000000000000000000000000004", "evmKeyHash": "0x1111111111111111111111111111111111111111111111111111111111111204", "payee": "0x0000000000000000000000000000000000001004", "exposureDigest": "0x0000000000000000000000000000000000000000000000000000000000000000", "principal": "20000000000000000000000" }
+    ],
+    "evaluatedQueue": {
+      "offers": [],
+      "removals": [
+        { "changeId": "8", "id": "2", "scheduledAt": "4100", "scheduledTime": "999800", "payloadHash": "0x9898989898989898989898989898989898989898989898989898989898989898" }
+      ],
+      "excluded": "0",
+      "underbonded": "0"
+    }
+  }
+}

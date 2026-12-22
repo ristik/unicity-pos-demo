@@ -27,6 +27,8 @@ import {
 import { custodyCard, configCard, governanceCard, identitiesCard as vrIdentitiesCard, moduleCard, outputCard, type Deps, type VrLogs } from './vrcards.js';
 import { readVr, readVrPointers, type VrModel } from './vr.js';
 import { check, fraction, predicates, quorumView, SEL_REASON, select, type Member } from './rules.js';
+import { readQuality, type QualityModel } from './quality.js';
+import { applicantsCard, dueCard, lastElectionCard, rulesCard, statusCard, validatorsCard, type QualityDeps } from './qualitycards.js';
 
 installFetchTrace();
 
@@ -58,6 +60,12 @@ let vr: VrModel | null = null;
 let vrChecked = false;
 let lastVr = 0;
 const vrLogs: VrLogs = { vr: [], module: [], identities: [], governance: [] };
+/** regen13 measured-service view: null on a regen12 VR (the old page stays as it is), or when no PoS VR is present */
+let quality: QualityModel | null = null;
+let qualityChecked = false;
+let qualityKnownNew = false;
+let lastQuality = 0;
+let qualityLogs: CallRecord[] = [];
 let trustTrace: Trace | undefined;
 let freshEpoch: bigint | null = null;
 const logs: Record<'clock' | 'committee' | 'election' | 'identities' | 'params' | 'rewardPool' | 'discover', CallRecord[]> =
@@ -132,6 +140,7 @@ function card(title: string, sub: string, cls: string, ...body: (Node | string)[
 }
 
 const vrDeps: Deps = { card, drawer: (key, derive, log) => drawer(key, derive, log), badge, stat, hm, utc };
+const qualityDeps: QualityDeps = { card, drawer, badge, stat, hm, utc };
 
 // ---- 1. committee now -------------------------------------------------------------------------------------------------------------------------
 function tipEntryForEpoch(epoch: bigint) {
@@ -506,13 +515,15 @@ function theme(next?: string): void {
 theme();
 
 function header(): HTMLElement {
-  const k = clock ?? (vr ? { block: vr.block, progress: vr.progress, ucTime: vr.ucTime, at: vr.at } : null);
+  const k = (quality && quality.status
+    ? { block: quality.block, progress: quality.status.nowClock.progress, ucTime: quality.status.nowClock.ucTime, at: quality.at }
+    : null) ?? clock ?? (vr ? { block: vr.block, progress: vr.progress, ucTime: vr.ucTime, at: vr.at } : null);
   const errs = [...errors.entries()];
   return h('header', {},
     h('h1', {}, 'Unicity PoS visualizer'),
     h('span', { class: 'live muted' }, k ? `block ${k.block} · progress ${k.progress} · UC ${utc(k.ucTime)}` : 'connecting…'),
     k ? h('span', { class: 'muted', 'data-ago': String(k.at) }, '') : '',
-    vr ? badge(vr.mode === 'poa' ? 'module: PoA (the intermediate mode before PoS)' : vr.mode === 'pos' ? 'module: PoS' : 'module: other', vr.mode === 'poa' ? 'warn' : 'good') : '',
+    vr ? badge(vr.mode === 'poa' ? 'module: PoA (the intermediate mode before PoS)' : vr.mode === 'pos' ? (quality ? 'module: PoS · measured service' : 'module: PoS') : 'module: other', vr.mode === 'poa' ? 'warn' : 'good') : '',
     errs.length ? h('span', { class: 'err', title: errs.map(([a, b]) => `${a}: ${b}`).join('\n') }, `⚠ ${errs.length} read error${errs.length > 1 ? 's' : ''} (backing off)`) : '',
     h('nav', {},
       h('span', { class: 'muted' }, `${chain.sent} requests · poll ${POLL_MS / 1000} s`),
@@ -523,8 +534,10 @@ function header(): HTMLElement {
 
 const root = document.getElementById('app')!;
 const slots = { header: h('div'), vrNote: h('div', { class: 'wide' }), vrModule: h('div'), vrOutput: h('div'), vrGov: h('div', { class: 'wide' }), vrIdent: h('div', { class: 'wide' }), vrConfig: h('div', { class: 'wide' }), vrCustody: h('div'), committee: h('div', { class: 'wide' }), election: h('div'), params: h('div'), identities: h('div', { class: 'wide' }), utb: h('div', { class: 'wide' }) };
-root.replaceChildren(slots.header, h('main', { class: 'pos' }, slots.vrNote, slots.vrModule, slots.vrOutput, slots.vrGov, slots.vrConfig, slots.vrIdent, slots.vrCustody, slots.committee, slots.election, slots.params, slots.identities, slots.utb),
-  h('p', { class: 'footer' }, 'Read-only: eth_call against latest and GET /api/v1/trustbases, one request at a time. What-if panels are local arithmetic.'));
+const mainEl = h('main', { class: 'pos' }, slots.vrNote, slots.vrModule, slots.vrOutput, slots.vrGov, slots.vrConfig, slots.vrIdent, slots.vrCustody, slots.committee, slots.election, slots.params, slots.identities, slots.utb);
+const FOOTER_OLD = 'Read-only: eth_call against latest and GET /api/v1/trustbases, one request at a time. What-if panels are local arithmetic.';
+const footer = h('p', { class: 'footer' }, FOOTER_OLD);
+root.replaceChildren(slots.header, mainEl, footer);
 
 function renderVr(): void {
   const none = h('div');
@@ -533,6 +546,18 @@ function renderVr(): void {
       : vrChecked ? card('Validator registry', 'not found', 'vr-note', h('p', { class: 'what' }, `There is no validator registry at ${chain.addresses.vr}: this network predates it (or the RPC is another chain). The page shows the P85 view below.`))
         : card('Validator registry', 'loading…', 'vr-note'));
     for (const k of ['vrModule', 'vrOutput', 'vrGov', 'vrConfig', 'vrIdent', 'vrCustody'] as const) slots[k].replaceChildren();
+    return;
+  }
+  if (quality) {
+    slots.vrNote.replaceChildren(errors.has('Validator registry') ? readError('Validator registry', 'Validator registry')
+      : errors.has('Measured service') ? readError('Measured service', 'Measured service') : none);
+    slots.vrModule.replaceChildren(statusCard(quality, qualityLogs, qualityDeps));
+    slots.vrOutput.replaceChildren(dueCard(quality, qualityLogs, qualityDeps));
+    slots.vrGov.replaceChildren(lastElectionCard(quality, qualityLogs, qualityDeps));
+    slots.vrConfig.replaceChildren(validatorsCard(quality, qualityLogs, qualityDeps));
+    slots.vrIdent.replaceChildren(applicantsCard(quality, qualityLogs, qualityDeps));
+    slots.vrCustody.replaceChildren(rulesCard(quality, qualityLogs, qualityDeps));
+    for (const k of ['committee', 'election', 'params', 'identities'] as const) slots[k].replaceChildren();
     return;
   }
   slots.vrNote.replaceChildren(errors.has('Validator registry') ? readError('Validator registry', 'Validator registry') : none);
@@ -560,9 +585,11 @@ function render(): void {
   const active = document.activeElement as HTMLElement | null;
   const k = active?.dataset?.k;
   slots.header.replaceChildren(header());
+  mainEl.classList.toggle('quality-view', quality !== null);
+  footer.textContent = quality ? `Read-only: eth_call pinned to block ${quality.block} for the measured-service panels, plus GET /api/v1/trustbases, one request at a time. What-if panels are local arithmetic.` : FOOTER_OLD;
   renderVr();
   if (errors.has('Deployment')) slots.vrNote.append(readError('PoS deployment', 'Deployment'));
-  const legacy = !vr || vr.mode === 'pos';
+  const legacy = !quality && (!vr || vr.mode === 'pos');
   slots.committee.replaceChildren(...(legacy ? [section('Committee now', committeeCard, 'Clock', 'Committee now')] : []));
   slots.election.replaceChildren(...(legacy ? [section('Election', electionCard, 'Clock', 'Meta-parameters', 'Election')] : []));
   slots.params.replaceChildren(...(legacy ? [section('Meta-parameters', paramsCard, 'Meta-parameters')] : []));
@@ -699,6 +726,25 @@ async function readVrTier(now: number): Promise<void> {
   if (m) Object.assign(vrLogs, logs);
 }
 
+/** Measured-service reads for a regen13 PoS registry, at one pinned block every poll. A regen12 VR answers neither quality view: the
+ * probe is retried only every SLOW_MS and the old page is left completely unchanged. */
+async function readQualityTier(now: number): Promise<void> {
+  if (!vr || vr.mode !== 'pos') return;
+  if (!quality && qualityChecked && now - lastQuality < SLOW_MS) return;
+  const log: CallRecord[] = [];
+  const m = await readQuality(chain, log, qualityKnownNew);
+  if (!m) {
+    qualityChecked = true;
+    lastQuality = Date.now();
+    return;
+  }
+  qualityKnownNew = true;
+  qualityChecked = true;
+  lastQuality = Date.now();
+  quality = m;
+  qualityLogs = log;
+}
+
 function lookupRewardPool(now: number): void {
   const read = published?.readLegacyRewardPool;
   if (!read || legacyRewardPool !== undefined || now < nextRewardPoolLookup) return;
@@ -747,8 +793,17 @@ async function loop(): Promise<void> {
     });
     lookupRewardPool(now);
     await tier('Validator registry', () => readVrTier(now));
+    if (!vr || vr.mode !== 'pos') {
+      quality = null;
+      qualityChecked = false;
+      qualityKnownNew = false;
+      qualityLogs = [];
+      errors.delete('Measured service');
+    } else {
+      await tier('Measured service', () => readQualityTier(now));
+    }
     usePosAddresses();
-    const legacy = !vr || vr.mode === 'pos';
+    const legacy = !quality && (!vr || vr.mode === 'pos');
     if (legacy && (!params || now - lastParams > PARAMS_MS) && await tier('Meta-parameters', readParamsTier)) lastParams = now;
     if (legacy && chain.addresses.rewardPool && (!reward || errors.has('Reward pool') || now - lastReward > PARAMS_MS)
       && await tier('Reward pool', readRewardTier)) lastReward = now;
