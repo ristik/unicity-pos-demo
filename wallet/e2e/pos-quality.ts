@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseTuple, type AbiType } from '../src/pos/abi.js';
 import { FN, POS_TAG, type FnName } from '../src/pos/contracts.js';
+import { NETWORK, trustHistory } from '../test/trust-mock.js';
 import { answer, capped, encodeOut, fixture, QUALITY_READS, selectorFor, withApplicants, type Fixture, type V } from '../test/quality-mock.js';
 
 const ZERO = `0x${'0'.repeat(64)}`;
@@ -105,6 +106,10 @@ function staticFile(rel: string): string | null {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+  if (url.pathname.endsWith('/api/v1/trustbases')) {
+    res.writeHead(200, { 'content-type': 'application/cbor' }).end(trust.response(BigInt(url.searchParams.get('from') ?? '1')));
+    return;
+  }
   if (url.pathname === '/rpc' && req.method === 'POST') {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -193,6 +198,7 @@ const checks: Record<string, (page: Page) => Promise<void>> = {
   },
 };
 
+const trust = await trustHistory();
 if (!existsSync(resolve(dist, 'pos.html'))) throw new Error('wallet/dist/pos.html is missing: run `npm run build` first');
 await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 const port = (server.address() as { port: number }).port;
@@ -203,28 +209,38 @@ try {
   for (const engine of ['chromium', 'firefox'] as const) {
     const browser = await (playwright.default ?? playwright)[engine].launch();
     try {
-      for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      for (const [width, height, scheme] of [[1440, 900, 'light'], [1440, 900, 'dark'], [390, 844, 'light'], [390, 844, 'dark'], [360, 800, 'light']] as const) {
         for (const scenario of Object.keys(SCENARIOS)) {
           Object.assign(state, { scenario, reads: [], down: false });
-          const context = await browser.newContext({ viewport: { width, height } });
+          const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme });
+          // the trust history is shown only under a pinned first entry; the page takes it from its Network settings here
+          await context.addInitScript((s: string) => localStorage.setItem('unicity-demo.a.settings', s), JSON.stringify({ trustPin: trust.pin, network: NETWORK }));
           const page = await context.newPage();
           const errors: string[] = [];
           page.on('pageerror', (e: unknown) => errors.push(String(e)));
-          const label = `${engine} ${width}px ${scenario}`;
+          const label = `${engine} ${width}px ${scheme} ${scenario}`;
           try {
             await page.goto(`http://127.0.0.1:${port}/demo/pos.html`);
             await checks[scenario]!(page);
             assert.ok(state.reads.length > 0 && state.reads.every((c) => c.to === VR && c.tag === blockTag()), 'measured-service reads go to VR at one block');
             if (scenario === 'old') assert.deepEqual([...new Set(state.reads.map((c) => c.name))], ['vrQualityStatus', 'vrQualityPolicy']);
-            // the page itself never scrolls sideways
-            if (scenario !== 'old') assert.ok(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'no sideways scroll');
+            // the page itself never scrolls sideways, also with the whole trust history and the call lists open
+            await page.waitForFunction(`document.querySelectorAll('.epoch').length === ${trust.epochs}`);
+            await page.evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = true; })`);
+            const wide = await page.evaluate('document.documentElement.scrollWidth');
+            const past = wide <= width ? '' : await page.evaluate(`[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > ${width} + 0.5
+              && !e.parentElement.closest('.scroll, .timeline-utb, .explain')).slice(0, 12).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + ' ' + e.textContent.slice(0, 50)).join(' | ')`);
+            assert.ok(wide <= width, `the page is ${wide} px wide on a ${width} px screen: ${past}`);
+            // the timeline scrolls inside its own box
+            if (width < 700) assert.ok(await page.evaluate(`(() => { const t = document.querySelector('.timeline-utb'); return t.scrollWidth > t.clientWidth; })()`));
+            await page.evaluate(`document.querySelectorAll('details').forEach((d) => { d.open = false; })`);
             assert.deepEqual(errors, []);
-            if (shots) await page.screenshot({ path: resolve(shots, `pos-${engine}-${width}-${scenario}.png`), fullPage: true });
             console.log(`ok ${label}`);
           } catch (e) {
             failures++;
             console.error(`FAIL ${label}:`, e instanceof Error ? e.message : e, errors);
           } finally {
+            if (shots) await page.screenshot({ path: resolve(shots, `pos-${engine}-${width}-${scheme}-${scenario}.png`), fullPage: true });
             await context.close();
           }
         }
