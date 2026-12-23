@@ -16,6 +16,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import {
   AmbiguousBroadcast, HttpJsonRpc, LocalKeySigner, NativeBridgeV2, Nb2Error, RpcError, SealTooSoonError, WalletError, appendTransfer, certifyChecked, deriveBridgeKey, evidenceOf,
+  EvmReader, Installation, isCertificationTrustPending, verifyDeployment, type DeploymentEvidence,
   freshMask, localOwner, transferRequest,
   type Aggregator, type DepositPlan, type DeploymentPins, type GasModel, type IntentsRecord, type JournalStore, type JsonRpc, type OwnerSigner, type ReconcileResult,
   type ReturnPlan, type ReturnRecord,
@@ -82,6 +83,8 @@ export class GatewayAggregator implements Aggregator {
 // ---- the session ---------------------------------------------------------------------------------------------------------------------------
 
 export interface Session {
+  /** A wallet with a prior holding can finish a return while new deposits are disabled. */
+  depositsDisabled?: string;
   bridge: NativeBridgeV2;
   trust: TrustInput;
   published: Published;
@@ -96,6 +99,7 @@ export interface Session {
 }
 
 export interface OpenArgs {
+  allowReturnsOnly?: boolean;
   settings: Settings;
   me: Burner;
   trust: TrustInput;
@@ -104,7 +108,7 @@ export interface OpenArgs {
   /** store the intent high-water mark with the key backup (the page shows it next to the exported key) */
   backup: (intents: IntentsRecord) => Promise<void>;
   /** append newer trust-base entries to the held history */
-  refreshTrust: () => Promise<TrustInput | void>;
+  refreshTrust: (signal?: AbortSignal) => Promise<TrustInput | void>;
   /** test seams: another transport, aggregator and gas model than the gateway's, the aggregator's and the plug-in's default */
   rpc?: JsonRpc;
   aggregator?: Aggregator;
@@ -113,32 +117,61 @@ export interface OpenArgs {
 
 const tagged = (s: string, secret: Uint8Array): Uint8Array => sha256(new Uint8Array([...new TextEncoder().encode(s), ...secret]));
 
-/**
- * Open the plug-in. `NativeBridgeV2.open` runs the installation check (the chain ID, `config()` = the pinned Γ, the vault's runtime code hash): a
- * refusal (`BadDeployment`) means the manifest and the node are not the same deployment, and nothing is sent.
- */
+/** Authenticate the fixed table and vault under the pinned history. Replay only the installation reads. */
 export async function openSession(a: OpenArgs): Promise<Session> {
   const http = a.rpc ?? new HttpJsonRpc(abs(a.settings.rpc), { retries: 2, maxWaitMs: 5_000, timeoutMs: 120_000, fetch: (i, init) => globalThis.fetch(i, init) });
   const aggregator = a.aggregator ?? new GatewayAggregator(abs(a.settings.aggregator));
   let heldTrust = a.trust;
-  const refreshTrust = async (): Promise<TrustInput | void> => {
-    const synced = await a.refreshTrust();
+  const refreshTrust = async (signal?: AbortSignal): Promise<TrustInput | void> => {
+    const synced = await a.refreshTrust(signal);
     if (synced) heldTrust = synced;
     return synced;
   };
-  const bridge = await NativeBridgeV2.open({
-    pins: a.published.pins, trust: a.trust, rpc: http, aggregator, journal: a.journal,
+  const cacheKey = a.published.sha256 && `bridge-evidence/${hex(a.trust.id)}/${a.published.sha256}`;
+  const create = (rpc: JsonRpc, depositsDisabled?: string) => NativeBridgeV2.open({
+    pins: a.published.pins, trust: heldTrust, rpc, aggregator, journal: a.journal, depositsDisabled,
     bridgeKey: deriveBridgeKey(tagged('unicity-demo/nb2/seed/', a.me.secret)),
-    backup: a.backup, refreshTrust, ...(a.rpc ? { unsafeTestTrust: true } : { trustFreshnessMs: 15 * 60_000 }), receiptTimeoutMs: a.rpc ? 0 : 180_000, pollMs: a.rpc ? 0 : 1_000, ...(a.gas ? { gas: a.gas } : {}),
+    backup: a.backup, refreshTrust, ...(a.rpc ? { unsafeTestTrust: true } : { trustFreshnessMs: 15 * 60_000 }),
+    receiptTimeoutMs: a.rpc ? 0 : 180_000, pollMs: a.rpc ? 0 : 1_000, ...(a.gas ? { gas: a.gas } : {}),
   });
-  return { bridge, get trust() { return heldTrust; }, published: a.published, pins: a.published.pins, signer: new LocalKeySigner(a.me.secret), owner: localOwner(a.me.secret), pub: a.me.publicKey, aggregator, backup: a.backup };
+  const install = async (saved?: DeploymentEvidence) => {
+    const rpc = new Installation(http, saved);
+    const reader = new EvmReader(rpc);
+    const verify = () => verifyDeployment(reader, heldTrust, a.published.pins, a.published.release);
+    try { await verify(); }
+    catch (error) {
+      if (saved || !isCertificationTrustPending(error)) throw error;
+      // First installation may need the whole history from the published genesis bundle.
+      await refreshTrust(AbortSignal.timeout(120_000));
+      await verify();
+    }
+    const bridge = await create(rpc);
+    return {bridge, evidence: rpc.finish()};
+  };
+
+  let bridge: NativeBridgeV2 | undefined;
+  let depositsDisabled: string | undefined;
+  const previous = cacheKey ? await a.journal.get(cacheKey) : null;
+  if (previous !== null) {
+    try { bridge = (await install(JSON.parse(previous))).bridge; }
+    catch { /* Failed proofs and incomplete snapshots require an entirely fresh check. */ }
+  }
+  if (!bridge) {
+    try {
+      const checked = await install();
+      if (cacheKey && checked.evidence) await a.journal.putIf(cacheKey, previous, JSON.stringify(checked.evidence));
+      bridge = checked.bridge;
+    } catch (error) {
+      if (!a.allowReturnsOnly) throw error;
+      depositsDisabled = `Deposits disabled. Reconnect to verify the genesis bridge table. ${String(error)}`;
+      bridge = await create(http, depositsDisabled);
+    }
+  }
+  return { bridge, depositsDisabled, get trust() { return heldTrust; }, published: a.published, pins: a.published.pins,
+    signer: new LocalKeySigner(a.me.secret), owner: localOwner(a.me.secret), pub: a.me.publicKey, aggregator, backup: a.backup };
 }
 
-/**
- * The installation check again, against the session's pinned deployment: the RPC's chain ID, the vault's `config()` equal to the pinned Γ, and
- * its runtime code hash. The reference wallet runs it before every value-moving command; a network that was reset behind an open page (same
- * chain ID and vault address, another vault) must not receive a deposit made under the old domain. Throws `BadDeployment`; nothing is sent.
- */
+/** A reset behind an open tab can reuse a chain ID and vault address. Check the live endpoint before sending. */
 export async function checkInstallation(s: Session): Promise<void> {
   const evm = s.bridge.evm;
   const bad = (what: string): never => { throw new WalletError('BadDeployment', `${what}: the manifest and the node are not the same deployment (reload the page after a reset)`); };
@@ -272,6 +305,7 @@ export async function planDeposit(s: Session, amount: bigint): Promise<DepositPl
 
 /** Deposit, step 2: send the planned deposit, or reconcile an earlier send (a retry never deposits twice). */
 export async function sendDeposit(s: Session, intent: bigint): Promise<{ txHash: Uint8Array; depositNumber: bigint; blockNumber: bigint }> {
+  await checkInstallation(s);
   const r = await s.bridge.submitDeposit(intent, s.signer);
   fact('tx', `0x${hex(r.txHash)}`);
   fact('deposit number', r.depositNumber.toString());

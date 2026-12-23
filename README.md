@@ -43,7 +43,7 @@ The aggregator uses `/aggregator` on the same origin. The [signed trust-base his
 
 ## Vendored packages
 
-The hosted build uses this demo at [`db03173`](https://github.com/ristik/unicity-pos-demo/tree/db0317333583c40d2c254a31a2dea4eccb4c8dc5) with the native bridge plug-in repacked at the served revision above. The checked-in [plug-in tarball](vendor/native-bridge-plugin.provenance.json) is version 0.1.0 from `8dd9b913`. A build using that tarball refuses the regen12 bridge because the revisions differ. Use the hosted pages for the live demos.
+The hosted build uses this demo at [`db03173`](https://github.com/ristik/unicity-pos-demo/tree/db0317333583c40d2c254a31a2dea4eccb4c8dc5) with the native bridge plug-in repacked at the served revision above. The checked-in [plug-in tarball](vendor/native-bridge-plugin.provenance.json) is version 0.1.0 from `7d526274`. For a local build against regen12, use the [wallet build pins](wallet/README.md#configuration), including the exact release digest and the compatible plug-in revision. The local wallet verifies the bridge addresses against the certified genesis table.
 
 The repository also vendors `@unicitylabs/state-transition-sdk` 4.0.0-utb.c5840ef and `@unicitylabs/bridge-core` 0.1.0-bridge.2. Their provenance files are in `vendor/`.
 

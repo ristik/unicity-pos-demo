@@ -103,7 +103,8 @@ async function step(key: string, fn: () => Promise<StepResult | void>, prepare?:
     const why = refusal(key, { storeProblem, ready, legacy: legacyKeys.length > 0, keyDurable });
     if (why) throw new Error(why);
     await prepare?.();
-    if (VALUE_STEPS.has(key)) await nb2.checkInstallation(sess());
+    if (key === 'deposit' && sess().depositsDisabled) throw new Error(sess().depositsDisabled);
+    if (VALUE_STEPS.has(key) && key !== 'deposit') await nb2.checkInstallation(sess());
     const msg = await fn();
     if (typeof msg === 'object') {
       fact('waiting', msg.waiting);
@@ -175,14 +176,14 @@ async function connect(): Promise<string> {
   }
   fact('trust history', `${r.source}, epochs ${trust.history.entries[0].epoch}..${trust.history.tip?.epoch}`);
   session = await nb2.openSession({
-    settings, me, trust, published: published!, journal: kv, backup: backupIntents,
-    refreshTrust: async () => {
+    settings, me, trust, published: published!, journal: kv, backup: backupIntents, allowReturnsOnly: true,
+    refreshTrust: async (signal) => {
       if (navigator.onLine === false) throw new Error('Trust history is unavailable offline');
-      await refreshTrust(trust!, agg);
+      await refreshTrust(trust!, agg, signal);
       return trust!;
     },
   });
-  fact('installation check', `chain ${session.bridge.cfg.chainId}, config() = the pinned Γ, the vault's runtime code hash: passed`);
+  fact('installation check', session.depositsDisabled ?? 'Verified the genesis bridge table, vault code and configuration.');
   intentMark = (await session.bridge.journal.intents())?.next ?? intentMark;
   // the records of this deployment and key only (the domain D and the owner key scope them): another deployment never meets these
   await initTokens(kv, `${hex(session.bridge.domain)}.${hex(me.publicKey).slice(0, 16)}`);
@@ -213,6 +214,7 @@ async function connect(): Promise<string> {
   for (const t of listTokens()) if (t.phase === 'received') toVerify.add(t.id);
   await refreshBalances();
   await prefillDefaultPolicy().catch((e) => fact('payer policy', `not prefilled: ${e}`));
+  if (session.depositsDisabled) return session.depositsDisabled;
   return `connected: chain ${session.bridge.cfg.chainId}, vault 0x${hex(session.bridge.cfg.vault).slice(0, 8)}…, trust tip epoch ${trust.history.tip?.epoch}`;
 }
 
@@ -356,7 +358,7 @@ const STEPS: StepDef[] = [
   {
     key: 'deposit', title: 'Deposit', what: 'The wallet uses its key and next deposit number to derive the deposit secret. It saves the updated number before sending deposit(firstOwner, rho) with the value to the vault. The vault assigns its own deposit number in the Deposited event.',
     input: () => h('label', {}, amountInput, ' UCT'),
-    note: (t) => (t?.phase === 'planned' ? `Deposit intent ${t.intent} is planned and journaled: Run sends it, or finds the earlier send. It never deposits twice.` : undefined),
+    note: (t) => session?.depositsDisabled ?? (t?.phase === 'planned' ? `Deposit intent ${t.intent} is planned and journaled: Run sends it, or finds the earlier send. It never deposits twice.` : undefined),
     run: async () => {
       save('amount', amountInput.value);
       const planned = current()?.phase === 'planned' ? current() : listTokens().find((t) => t.phase === 'planned');
@@ -651,7 +653,8 @@ const returnBackupHelp = () => h('p', { class: 'what' },
   RELEASE_DIGEST && h('span', {}, h('br'), 'Release SHA-256 ', copyable(RELEASE_DIGEST, true)));
 
 function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
-  const enabled = !busy && !!session && (d.phase === undefined || (!!t && d.phase.includes(t.phase) && (d.when?.(t) ?? true)));
+  const enabled = !busy && !!session && !(d.key === 'deposit' && session.depositsDisabled) &&
+    (d.phase === undefined || (!!t && d.phase.includes(t.phase) && (d.when?.(t) ?? true)));
   const last = d.key === 'receive' ? undefined : status.get(d.key);
   const st = last?.waitingForToken && (t?.id !== last.waitingForToken || t?.phase !== 'burned') ? undefined : last;
   const done = !!t && !!DONE[d.key]?.(t);
