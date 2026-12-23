@@ -130,6 +130,7 @@ export async function openSession(a: OpenArgs): Promise<Session> {
   const cacheKey = a.published.sha256 && `bridge-evidence/${hex(a.trust.id)}/${a.published.sha256}`;
   const create = (rpc: JsonRpc, depositsDisabled?: string) => NativeBridgeV2.open({
     pins: a.published.pins, trust: heldTrust, rpc, aggregator, journal: a.journal, depositsDisabled,
+    receiveDisabled: depositsDisabled && 'Received, not verified. Reconnect to verify the genesis bridge table.',
     bridgeKey: deriveBridgeKey(tagged('unicity-demo/nb2/seed/', a.me.secret)),
     backup: a.backup, refreshTrust, ...(a.rpc ? { unsafeTestTrust: true } : { trustFreshnessMs: 15 * 60_000 }),
     receiptTimeoutMs: a.rpc ? 0 : 180_000, pollMs: a.rpc ? 0 : 1_000, ...(a.gas ? { gas: a.gas } : {}),
@@ -163,7 +164,7 @@ export async function openSession(a: OpenArgs): Promise<Session> {
       bridge = checked.bridge;
     } catch (error) {
       if (!a.allowReturnsOnly) throw error;
-      depositsDisabled = `Deposits disabled. Reconnect to verify the genesis bridge table. ${String(error)}`;
+      depositsDisabled = `Deposits disabled. Incoming payments await verification. Reconnect to verify the genesis bridge table. ${String(error)}`;
       bridge = await create(http, depositsDisabled);
     }
   }

@@ -30,7 +30,7 @@ A minimal in-browser wallet for the Unicity demo: Vite + TypeScript, no framewor
 - **Two-tab handoff** (`src/handoff.ts`): *open tab B* opens `?w=b`, a second wallet with its own key and storage. Click *take part in handoff* in **both** tabs
   (it is opt-in, so a key import can never race a sender); the two tabs then find each other over a BroadcastChannel. The sender transfers the token to the other tab's key, stores the token as *sent*, and posts the token file; *Resend*
   posts it again if the other tab was closed or missed it. The receiver stores the file the moment it arrives (as *received, not verified*),
-  then verifies it offline (`bridge.verifyToken`: the receipt-backed origin, the lineage and every certificate under the held trust history) and checks
+  then calls `bridge.verifyReceivedToken` after the bridge table has verified. It checks the origin, lineage and certificates and confirms
   that it is the current owner as soon as the page is connected and free. *Verify received token* retries it. Messages that are not well formed are
   dropped. *send 0.001 UCT gas to tab B* funds the other tab's redeem.
 - **Bridge deployment card:** the deployment's `nb2-release.json` pins: chain, vault (build, K, B), Γ and the domain D, deployment block, the limits, and
@@ -125,7 +125,9 @@ digest pinned for the gas and return limits.
 
 IndexedDB keeps the installation evidence under the trust pin and exact release digest. The wallet
 verifies the proofs again on reconnect and rebuilds a damaged snapshot from live reads. If neither
-check succeeds, deposits stay disabled. Existing returns can still finish with the pinned release,
+check succeeds, incoming tokens stay *received, not verified* until a successful reconnect.
+New deposits stay disabled. Select a pending deposit and use **Check receipt** to find an earlier
+send without broadcasting again. Existing returns can still finish with the pinned release,
 the original endpoint checks and the usual payment proofs. The page still fetches the published
 files on connect. A saved proof alone cannot send or confirm a transaction.
 
@@ -138,7 +140,7 @@ export VITE_NB2_RELEASE_SHA256=5a54561deae6b96f0f84cf347984e9f02faff9341632a9dfd
 export VITE_NB2_RELEASE_PLUGIN=72fda6d09f9b0ce74f44a1711f7091393e68c675
 ```
 
-The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `7d5262742dda2486e1997f2ebac8e9ae24c46b1f`.
+The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `0c979991146bddb8433b84b021d173f3d6d68aa8`.
 The compatibility pin above names the older plug-in recorded in the unchanged regen12 manifest.
 Use it only with that generation’s authenticated release digest. A release built with the bundled
 revision needs no compatibility override.

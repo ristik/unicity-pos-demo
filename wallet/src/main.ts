@@ -103,7 +103,6 @@ async function step(key: string, fn: () => Promise<StepResult | void>, prepare?:
     const why = refusal(key, { storeProblem, ready, legacy: legacyKeys.length > 0, keyDurable });
     if (why) throw new Error(why);
     await prepare?.();
-    if (key === 'deposit' && sess().depositsDisabled) throw new Error(sess().depositsDisabled);
     if (VALUE_STEPS.has(key) && key !== 'deposit') await nb2.checkInstallation(sess());
     const msg = await fn();
     if (typeof msg === 'object') {
@@ -141,6 +140,9 @@ const NO_PIN = 'This build has no trust pin (VITE_TRUST_PIN, wallet/.env.product
 
 async function connect(): Promise<string> {
   policyPrefill.stop();
+  checkView = h('div');
+  status.delete('check');
+  toVerify.clear();
   const agg = new AggregatorClient(abs(settings.aggregator));
   const pin = settings.trustPin.trim();
   if (!pin) throw new Error(NO_PIN);
@@ -358,12 +360,15 @@ const STEPS: StepDef[] = [
   {
     key: 'deposit', title: 'Deposit', what: 'The wallet uses its key and next deposit number to derive the deposit secret. It saves the updated number before sending deposit(firstOwner, rho) with the value to the vault. The vault assigns its own deposit number in the Deposited event.',
     input: () => h('label', {}, amountInput, ' UCT'),
-    note: (t) => session?.depositsDisabled ?? (t?.phase === 'planned' ? `Deposit intent ${t.intent} is planned and journaled: Run sends it, or finds the earlier send. It never deposits twice.` : undefined),
+    note: (t) => session?.depositsDisabled && t?.phase === 'planned'
+      ? 'Check for an earlier deposit. No transaction will be sent.'
+      : session?.depositsDisabled ?? (t?.phase === 'planned' ? `Deposit intent ${t.intent} is planned and journaled: Run sends it, or finds the earlier send. It never deposits twice.` : undefined),
     run: async () => {
       save('amount', amountInput.value);
       const planned = current()?.phase === 'planned' ? current() : listTokens().find((t) => t.phase === 'planned');
       let rec = planned;
       if (!rec) {
+        if (sess().depositsDisabled) throw new Error(sess().depositsDisabled);
         const plan = await nb2.planDeposit(sess(), parseUnits(amountInput.value));
         rec = { id: `d${plan.intent}`, amountWei: plan.amount.toString(), phase: 'planned', intent: plan.intent.toString() };
         await putToken(rec);
@@ -453,7 +458,9 @@ const STEPS: StepDef[] = [
   },
   {
     key: 'receive', title: 'Verify received token', phase: ['received'], what: 'The token file was stored when it arrived. The plug-in verifies it offline (its receipt-backed origin, lineage and every certificate under the held trust history) and checks this key is its owner. Retried when the page is free.',
-    note: (t) => (t?.phase === 'received' && t.verifyError ? `Last attempt failed: ${t.verifyError}` : undefined),
+    note: (t) => t?.phase === 'received' && session?.depositsDisabled
+      ? 'Received, not verified. Reconnect to check this payment.'
+      : (t?.phase === 'received' && t.verifyError ? `Last attempt failed: ${t.verifyError}` : undefined),
     run: () => verifyOne(currentOr('select a token').id),
   },
   {
@@ -600,7 +607,7 @@ async function verifyOne(id: string, automatic = false): Promise<string> {
 
 /** When the page is free and connected, verify the next stored, unverified token (one at a time, each attempt once per page load). */
 function verifyReceived(): void {
-  if (busy || !session) return;
+  if (busy || !session || session.depositsDisabled) return;
   const id = [...toVerify][0];
   if (id === undefined) return;
   toVerify.delete(id);
@@ -653,7 +660,9 @@ const returnBackupHelp = () => h('p', { class: 'what' },
   RELEASE_DIGEST && h('span', {}, h('br'), 'Release SHA-256 ', copyable(RELEASE_DIGEST, true)));
 
 function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
-  const enabled = !busy && !!session && !(d.key === 'deposit' && session.depositsDisabled) &&
+  const reconcileOnly = d.key === 'deposit' && !!session?.depositsDisabled;
+  const enabled = !busy && !!session && !(reconcileOnly && t?.phase !== 'planned') &&
+    !(d.key === 'receive' && session.depositsDisabled) &&
     (d.phase === undefined || (!!t && d.phase.includes(t.phase) && (d.when?.(t) ?? true)));
   const last = d.key === 'receive' ? undefined : status.get(d.key);
   const st = last?.waitingForToken && (t?.id !== last.waitingForToken || t?.phase !== 'burned') ? undefined : last;
@@ -671,7 +680,7 @@ function stepRow(d: StepDef, t: TokenRecord | undefined): HTMLElement {
         let saveBackup: SaveReturnBackup | undefined;
         const prepare = d.key === 'burn' ? async () => { saveBackup = await chooseReturnBackup(window as Parameters<typeof chooseReturnBackup>[0]); } : undefined;
         void step(d.key, () => d.run(saveBackup), prepare);
-      } }, busy === d.key ? 'running…' : 'Run'),
+      } }, busy === d.key ? 'running…' : reconcileOnly ? 'Check receipt' : 'Run'),
       st ? h('span', { class: st.ok || st.waitingForToken ? 'msg' : 'msg bad', role: st.waitingForToken ? 'status' : undefined }, st.text,
         st.faucetHelp && h('span', {}, ' Get test UCT from the ', h('a', { href: '#wallet-faucet' }, 'faucet'), ', or wait for fees to fall.')) : ''),
     h('p', { class: 'what' }, d.what),
@@ -914,7 +923,7 @@ function trustCard(): HTMLElement {
 }
 
 function checkCard(): HTMLElement {
-  const can = !busy && !!session && !!current()?.bytes;
+  const can = !busy && !!session && !session.depositsDisabled && current()?.phase !== 'received' && !!current()?.bytes;
   const st = status.get('check');
   return card('Old-epoch check and forgeries',
     h('p', { class: 'what' }, 'Each certificate is verified under the committee of its own seal epoch. A forged seal must not verify: fresh keys under the real signer ids fail the weighted quorum; a seal moved outside its epoch\'s rounds fails before any signature is checked.'),

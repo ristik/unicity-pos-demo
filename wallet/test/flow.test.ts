@@ -159,7 +159,7 @@ test('deposit, mint, receive, burn and redeem through a local fixture without or
   const {s: returnsOnly} = await w.open(kv, undefined, true);
   assert.match(returnsOnly.depositsDisabled!, /table proof unavailable/);
   await assert.rejects(nb2.planDeposit(returnsOnly, 1n), /Deposits disabled/);
-  await assert.rejects(nb2.sendDeposit(returnsOnly, plan.intent), /Deposits disabled/);
+  assert.equal((await nb2.sendDeposit(returnsOnly, plan.intent)).depositNumber, dep.depositNumber);
   const paid = await nb2.redeem(returnsOnly, rp.returnId, () => undefined, 5, 0, kv);
   assert.equal(w.agg.calls, afterBurn);
   end(trace);
@@ -182,6 +182,53 @@ test('a valid runtime and config cannot replace the vault listed in certified st
   await w.chain.mine([]);
   await w.chain.mine([]);
   await assert.rejects(w.open(), /certified genesis bridge table/);
+  assert.ok(!w.chain.calls.includes('eth_sendRawTransaction'));
+});
+
+test('an incoming payment waits for a successful bridge check on reconnect', async () => {
+  const w = await world();
+  const {s} = await w.open();
+  const p = await nb2.planDeposit(s, 100n);
+  await nb2.sendDeposit(s, p.intent);
+  const {token} = await nb2.mint(s, p.intent);
+  const bob = burnerFrom(key('bob'));
+  const sent = await nb2.finishTransfer(s, token, await nb2.prepareTransfer(s, token, bob.publicKey));
+  const kv = new IdbKv('bob', w.factory);
+  w.chain.listedVault = new Uint8Array(20).fill(0xcc);
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  const blocked = await w.open(kv, undefined, true);
+  await assert.rejects(acceptToken(blocked.s.bridge, hex(sent), bob.publicKey), /Received, not verified/);
+  w.chain.listedVault = VAULT;
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  const verified = await w.open(kv, undefined, true);
+  assert.equal((await acceptToken(verified.s.bridge, hex(sent), bob.publicKey)).verified.amount, 100n);
+});
+
+test('without table evidence a submitted deposit can finish but a planned one cannot broadcast', async t => {
+  const w = await world();
+  const {s, kv} = await w.open();
+  const p = await nb2.planDeposit(s, 100n);
+  const unsent = await nb2.planDeposit(s, 50n);
+  const call = w.chain.call.bind(w.chain);
+  let lost = true;
+  t.mock.method(w.chain, 'call', async (method: string, params: unknown[]) => {
+    if (method === 'eth_getTransactionReceipt' && lost) throw new Error('receipt unavailable');
+    if (params[0] === '0x' + TABLE) throw new Error('table unavailable');
+    return call(method, params);
+  });
+  await assert.rejects(nb2.sendDeposit(s, p.intent), /receipt unavailable/);
+  lost = false;
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  for (const k of await kv.list('bridge-evidence/')) await kv.delete(k);
+  const {s: reopened} = await w.open(kv, undefined, true);
+  assert.match(reopened.depositsDisabled!, /table unavailable/);
+  w.chain.calls.length = 0;
+  await assert.rejects(nb2.sendDeposit(reopened, unsent.intent), /Deposits disabled/);
+  await nb2.sendDeposit(reopened, p.intent);
+  assert.equal((await nb2.mint(reopened, p.intent)).amount, 100n);
   assert.ok(!w.chain.calls.includes('eth_sendRawTransaction'));
 });
 

@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "7d5262742dda2486e1997f2ebac8e9ae24c46b1f",
+  "commit": "0c979991146bddb8433b84b021d173f3d6d68aa8",
   "branch": "feat/wallet-genesis-table",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "3e7c58cf0bfcec1acb1652991beff0f5ddfd7026ef01f4c916acae5cf8fbf86f",
-  "integrity": "sha512-yERuPJ0gTgf1IXLAZBQG6tAhkvD+B1W+zHRbE1978EYW6gvTJwhgwkN711dJZzcBb0Wi6s3yu/kUgeEZUgUfEQ==",
+  "sha256": "4531fa3e2113e9525a422b3b0e84a010c2cbd84ccc9442fb1b9f85ceda1d9960",
+  "integrity": "sha512-C57ifWURy/f9GF0NSmPPTSZsUAEXrNd2qjkoLOJ7ABLX/foIVm9VlDEkwWNzSJzmSRx9cdqBvAsmbqVq4ppOBw==",
   "build": [
     "git archive <commit> | tar -x",
     "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
@@ -23,5 +23,5 @@
     "zlib": "1.4",
     "note": "The gzip digest is toolchain-dependent. tarSha256 identifies the unpacked tar stream."
   },
-  "tarSha256": "fa1deebfef55f1c0acd606c95bc059d1d983563485b898b53b78c4d8911c3489"
+  "tarSha256": "33df3cf0929d5c22b4f79aec90940282ba9c8749d853bf3fc60ae24d4c38d54e"
 }
