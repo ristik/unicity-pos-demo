@@ -238,6 +238,61 @@ export function encodeArgs(types: string[], args: Arg[]): string {
   return head + tail;
 }
 
+// ---- return data: encoding, and decoding that accepts only the exact format ----------------------------------------------------------------------
+function encodeValue(t: AbiType, v: Value): string {
+  switch (t.kind) {
+    case 'uint': {
+      const n = BigInt(v as bigint);
+      if (n < 0n || n >> BigInt(t.bits) !== 0n) throw new Error(`ABI: ${n} does not fit uint${t.bits}`);
+      return word(n);
+    }
+    case 'bytes':
+    case 'string': {
+      const h = t.kind === 'bytes' ? (v as string).replace(/^0x/, '') : hex(new TextEncoder().encode(v as string));
+      return word(BigInt(h.length / 2)) + h.padEnd(Math.ceil(h.length / 64) * 64, '0');
+    }
+    case 'array': {
+      const xs = v as Value[];
+      const body = encodeSequence(xs.map(() => t.of), xs);
+      return t.length === null ? word(BigInt(xs.length)) + body : body;
+    }
+    case 'tuple':
+      return encodeSequence(t.fields.map((f) => f.type), t.fields.map((f) => (v as { [k: string]: Value })[f.name]!));
+    default:
+      return encodeStatic(t, v as Arg);
+  }
+}
+
+function encodeSequence(types: AbiType[], values: Value[]): string {
+  let head = '';
+  let tail = '';
+  const headBytes = types.reduce((a, t) => a + headSize(t), 0);
+  types.forEach((t, i) => {
+    const e = encodeValue(t, values[i]!);
+    if (!isDynamic(t)) head += e;
+    else {
+      head += word(BigInt(headBytes + tail.length / 2));
+      tail += e;
+    }
+  });
+  return head + tail;
+}
+
+/** abi.encode of a function's outputs, the inverse of `decode`. */
+export function encodeOutputs(outputs: string, value: Value): string {
+  const t = parseTuple(outputs) as Extract<AbiType, { kind: 'tuple' }>;
+  const single = t.fields.length === 1 && t.fields[0].name === '0';
+  return `0x${encodeSequence(t.fields.map((f) => f.type), single ? [value] : t.fields.map((f) => (value as { [k: string]: Value })[f.name]!))}`;
+}
+
+/** `decode`, refusing data that is not exactly the encoding of the result: another layout, extra bytes, a number too wide for its
+ * field, odd padding or offsets. */
+export function decodeExact(outputs: string, data: string): Value {
+  const value = decode(outputs, data);
+  if (encodeOutputs(outputs, value) !== data.toLowerCase()) throw new Error('ABI: the reply does not have the expected layout');
+  return value;
+}
+
 export const selectorOf = (signature: string): string => hex(keccak_256(new TextEncoder().encode(signature)).subarray(0, 4));
 
 /** "positions(uint64)" → its canonical signature and argument types. */

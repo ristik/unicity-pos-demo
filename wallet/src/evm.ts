@@ -26,16 +26,36 @@ export class RpcError extends Error {
   }
 }
 
-export class Evm {
-  constructor(readonly url: string, readonly chainId: bigint) {}
+async function boundedText(res: Response, max: number): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      throw new Error('the reply is larger than this view can be');
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
 
-  async rpc<T = unknown>(method: string, params: unknown[] = []): Promise<T> {
+export class Evm {
+  /** `timeoutMs` bounds one request: a read that never answers must not stop the page's poll. */
+  constructor(readonly url: string, readonly chainId: bigint, readonly timeoutMs = 15_000) {}
+
+  /** `maxReply`: an upper bound in bytes on the response body; reading stops once it is passed. */
+  async rpc<T = unknown>(method: string, params: unknown[] = [], maxReply?: number): Promise<T> {
     if (!ALLOWED.has(method)) throw new Error(`${method} is not on the public gateway's allow-list`);
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
     // the gateway rate-limits per address (429) and answers "busy" (503) when its large-body slots are taken: neither reached upstream, so retry
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(this.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
-      const text = await res.text();
+      const res = await fetch(this.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(this.timeoutMs) });
+      const text = maxReply === undefined ? await res.text() : await boundedText(res, maxReply);
       if ((res.status === 429 || (res.status === 503 && text.includes('busy'))) && attempt < 5) {
         await sleep(1100 * (attempt + 1));
         continue;

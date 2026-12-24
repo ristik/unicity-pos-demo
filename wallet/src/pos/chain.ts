@@ -6,7 +6,7 @@
  */
 import { Evm } from '../evm.js';
 import { sleep } from '../hex.js';
-import { decode, encodeArgs, parseSignature, selectorOf, type Arg, type Value } from './abi.js';
+import { decode, decodeExact, encodeArgs, parseSignature, selectorOf, type Arg, type Value } from './abi.js';
 import { FN, type FnName, type Role } from './contracts.js';
 
 export interface CallRecord {
@@ -23,6 +23,13 @@ export interface CallRecord {
 
 export type Addresses = Record<Role, string>;
 
+
+/** An eth_call that returned nothing: there is no such contract or function. */
+export class EmptyReply extends Error {
+  constructor() {
+    super('empty reply');
+  }
+}
 export class Chain {
   readonly evm: Evm;
   private last = 0;
@@ -36,13 +43,13 @@ export class Chain {
   }
 
   /** One raw JSON-RPC request through the queue (spacing and backoff). */
-  async raw<T>(method: string, params: unknown[] = []): Promise<T> {
+  async raw<T>(method: string, params: unknown[] = [], maxReply?: number): Promise<T> {
     const wait = this.last + this.spacingMs + this.backoffMs - Date.now();
     if (wait > 0) await sleep(wait);
     this.last = Date.now();
     this.sent++;
     try {
-      const r = await this.evm.rpc<T>(method, params);
+      const r = await this.evm.rpc<T>(method, params, maxReply);
       this.backoffMs = 0;
       return r;
     } catch (e) {
@@ -52,8 +59,8 @@ export class Chain {
     }
   }
 
-  /** Call one view; `log` receives the record (for the explain drawer). */
-  async call<T extends Value = Value>(name: FnName, args: Arg[] = [], log?: CallRecord[]): Promise<T> {
+  /** Call one view; `log` receives the record (for the explain drawer). `tag` pins the call to a block. */
+  async call<T extends Value = Value>(name: FnName, args: Arg[] = [], log?: CallRecord[], tag: bigint | 'latest' = 'latest'): Promise<T> {
     const fn = FN[name];
     const address = this.addresses[fn.contract];
     if (!address) throw new Error(`no address for ${fn.contract}`);
@@ -69,8 +76,14 @@ export class Chain {
     }
     const t0 = performance.now();
     try {
-      const ret = await this.raw<string>('eth_call', [{ to: address, data }, 'latest']);
-      const v = decode(fn.out, ret);
+      // two hex digits per byte, and room for the JSON-RPC envelope or an error
+      const maxReply = fn.maxBytes === undefined ? undefined : 2 * fn.maxBytes + 4096;
+      const ret = await this.raw<string>('eth_call', [{ to: address, data }, typeof tag === 'bigint' ? `0x${tag.toString(16)}` : tag], maxReply);
+      if (fn.maxBytes !== undefined) {
+        if (ret === '0x') throw new EmptyReply();
+        if (ret.length > 2 + 2 * fn.maxBytes) throw new Error('the reply is larger than this view can be');
+      }
+      const v = fn.maxBytes === undefined ? decode(fn.out, ret) : decodeExact(fn.out, ret);
       rec.value = v;
       if (fn.immutable) this.cache.set(key, v);
       return v as T;
