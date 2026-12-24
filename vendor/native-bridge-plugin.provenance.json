@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "0c979991146bddb8433b84b021d173f3d6d68aa8",
-  "branch": "feat/wallet-genesis-table",
+  "commit": "e70a356ed69ce3895a071c3ad3f472b6d5a52ec2",
+  "branch": "main",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
