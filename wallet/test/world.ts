@@ -57,6 +57,12 @@ export const VERIFIER = new Uint8Array(20).fill(0xbb);
 const sha = (b: Uint8Array): Uint8Array => sha256(b);
 export const key = (seed: string): Uint8Array => sha(ascii(`key ${seed}`));
 const h = (b: Uint8Array): string => `0x${toHex(b)}`;
+export const TABLE = 'ff000000000000000000000000000000000000e1';
+const recovery = new Uint8Array(20).fill(7);
+const factory = new Uint8Array(20).fill(8);
+export const nativeRelease = { pins: { vaultAddress: h(VAULT) },
+  deployment: { contracts: { recovery: { address: h(recovery) } }, erc20: { factory: h(factory) } } };
+
 const q = (v: bigint | number): string => `0x${BigInt(v).toString(16)}`;
 
 // ---- trust base -------------------------------------------------------------------------------------
@@ -141,7 +147,7 @@ export class FakeAggregator implements Aggregator {
 
 interface Log { address: Uint8Array; topics: Uint8Array[]; data: Uint8Array }
 interface Rcpt { status: 0n | 1n; logs: Log[]; tx: Uint8Array; from: Uint8Array; revert: Uint8Array | null; gas: bigint; type: number }
-interface Block { header: Header; hash: Uint8Array; uc: Uint8Array | null; rootInput?: Uint8Array; receipts: Rcpt[]; raws: Uint8Array[] }
+interface Block { accounts: [Uint8Array, Uint8Array][]; header: Header; hash: Uint8Array; uc: Uint8Array | null; rootInput?: Uint8Array; receipts: Rcpt[]; raws: Uint8Array[] }
 
 function importedTipRootInput(parent: Block, certificate: Uint8Array): Uint8Array {
   const uc = decodeUc(certificate);
@@ -176,7 +182,8 @@ export class FakeChain implements JsonRpc {
   public readonly nonces = new Map<string, bigint>();
   public readonly code = new Map<string, Uint8Array>();
   public readonly faults: Faults = { ambiguousSends: 0, hideSegments: new Set(), hideAllSeals: false, recipients: new Map() };
-  public readonly vaultCode = ascii('fake vault runtime');
+  public readonly vaultCode: Uint8Array;
+  public listedVault = VAULT;
   public calls: string[] = [];
   public autoMine = true;
   public certificateAuthority?: { root: Root; epoch: bigint };
@@ -186,13 +193,16 @@ export class FakeChain implements JsonRpc {
 
   private constructor(public readonly root: Root, public readonly gamma: Uint8Array, private readonly cfg: Config, vault?: VaultModel) {
     this.vault = vault ?? new VaultModel(gamma, { address: VAULT, chainId: CHAIN_ID, verifierCodeHash: cfg.verifierCodeHash }, TEST_PARAMS);
+    this.vaultCode = concat(ascii('fake vault runtime'), domainOf(gamma));
     this.code.set(toHex(VAULT), this.vaultCode);
+    this.code.set(TABLE, Uint8Array.of(0xfe));
   }
 
   public static async create(root: Root, cfg: Config): Promise<FakeChain> {
     const c = new FakeChain(root, encodeConfig(cfg), cfg);
     await c.mine([]); // genesis
     await c.mine([]); // the deployment block
+    await c.mine([]); // certify the deployment
     return c;
   }
 
@@ -204,6 +214,7 @@ export class FakeChain implements JsonRpc {
     for (const [address, nonce] of this.nonces) copy.nonces.set(address, nonce);
     for (const [address, code] of this.code) copy.code.set(address, code);
     copy.certificateAuthority = this.certificateAuthority;
+    copy.listedVault = this.listedVault;
     return copy;
   }
 
@@ -239,16 +250,22 @@ export class FakeChain implements JsonRpc {
         parent.hash, timestamp, this.certificateAuthority?.epoch);
       if (toHex(this.cfg.semanticProfileHash) === IMPORTED_TIP_PROFILE_HASH) rootInput = importedTipRootInput(parent, parent.uc);
     }
+    // The test addresses sort as recovery, factory, vault. Only account paths are available to the wallet.
+    const words = [3n, (2n << 160n) | beInt(recovery), (5n << 160n) | beInt(factory), (1n << 160n) | beInt(this.listedVault)];
+    const storage = buildTrie(words.map((word, i) => [HE(u256(i)), rlpUintEnc(word)]), null);
+    const accounts: [Uint8Array, Uint8Array][] = [...this.code].map(([address, code]) => [
+      HE(fromHex(address)!), rlpList([rlpUintEnc(0), rlpUintEnc(0), rlpBytes(address === TABLE ? storage.root : EMPTY_TRIE_ROOT), rlpBytes(HE(code))]),
+    ]);
     const header: Header = {
       parentHash: parent?.hash ?? new Uint8Array(32), ommersHash: EMPTY_UNCLE_HASH, beneficiary: new Uint8Array(20),
-      stateRoot: sha(concat(ascii('state'), u256(n), ...raws)), transactionsRoot: buildTrie(raws.map((raw, i) => [rlpIndexKey(i), raw]), null).root, receiptsRoot: trie.root,
+      stateRoot: buildTrie(accounts, null).root, transactionsRoot: buildTrie(raws.map((raw, i) => [rlpIndexKey(i), raw]), null).root, receiptsRoot: trie.root,
       logsBloom: new Uint8Array(256), difficulty: 0n, number: n, gasLimit: 30_000_000n, gasUsed: cum, timestamp,
       extraData: rootInput ? HU(rootInput) : new Uint8Array(),
       mixHash: new Uint8Array(32), nonce: new Uint8Array(8), baseFeePerGas: 7n, withdrawalsRoot: EMPTY_TRIE_ROOT, blobGasUsed: 0n, excessBlobGas: 0n,
       parentBeaconBlockRoot: new Uint8Array(32),
     };
     const hash = HE(encodeHeader(header));
-    this.blocks.push({ header, hash, uc: null, rootInput, receipts, raws });
+    this.blocks.push({ accounts, header, hash, uc: null, rootInput, receipts, raws });
   }
 
   /** The verifier inside the vault: the plug-in's own relation (the Solidity verifier is NB2-05's). */
@@ -372,6 +389,12 @@ export class FakeChain implements JsonRpc {
         if (p[0] === '0x0') return { ...this.headerJson(this.blocks[0]), hash: h(this.cfg.executionGenesis) };
         const b = p[0] === 'latest' || p[0] === 'finalized' ? top : this.blocks[Number(BigInt(p[0]))];
         return b ? this.headerJson(b) : null;
+      }
+      case 'eth_getProof': {
+        if (p[1].length || !p[2]?.requireCanonical) throw new Error('expected a canonical account proof');
+        const b = this.blocks.find(block => h(block.hash) === p[2].blockHash);
+        if (!b) return null;
+        return { accountProof: buildTrie(b.accounts, HE(fromHex(p[0].slice(2))!)).path.map(h), storageProof: [] };
       }
       case 'eth_getBlockByHash': {
         if (p.length !== 2 || p[1] !== false) throw new RpcError(400, 0, 'eth_getBlockByHash takes [hash, false]');

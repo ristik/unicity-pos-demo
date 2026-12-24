@@ -30,7 +30,7 @@ A minimal in-browser wallet for the Unicity demo: Vite + TypeScript, no framewor
 - **Two-tab handoff** (`src/handoff.ts`): *open tab B* opens `?w=b`, a second wallet with its own key and storage. Click *take part in handoff* in **both** tabs
   (it is opt-in, so a key import can never race a sender); the two tabs then find each other over a BroadcastChannel. The sender transfers the token to the other tab's key, stores the token as *sent*, and posts the token file; *Resend*
   posts it again if the other tab was closed or missed it. The receiver stores the file the moment it arrives (as *received, not verified*),
-  then verifies it offline (`bridge.verifyToken`: the receipt-backed origin, the lineage and every certificate under the held trust history) and checks
+  then calls `bridge.verifyReceivedToken` after the bridge table has verified. It checks the origin, lineage and certificates and confirms
   that it is the current owner as soon as the page is connected and free. *Verify received token* retries it. Messages that are not well formed are
   dropped. *send 0.001 UCT gas to tab B* funds the other tab's redeem.
 - **Bridge deployment card:** the deployment's `nb2-release.json` pins: chain, vault (build, K, B), Γ and the domain D, deployment block, the limits, and
@@ -110,15 +110,26 @@ Endpoints default to same-origin paths. The *Network settings* panel overrides t
 
 | setting | default | what |
 |---|---|---|
-| `rpc` | `/rpc/1451541132` on regen12, set by `VITE_EVM_CHAIN_ID` | EVM JSON-RPC, the public gateway's methods. The wallet's bridge reads need `eth_getLogs` (exactly one address and an explicit numeric window of at most 10,000 blocks), `eth_getBlockReceipts` and `unicity_getSealCompanionV1` besides `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`/`ByHash`, `eth_call`, `eth_estimateGas`, `eth_getTransactionReceipt`, `eth_getTransactionCount`, `eth_gasPrice`/fee reads, `eth_getBalance`, `eth_getCode` and `eth_sendRawTransaction`. |
+| `rpc` | `/rpc/1451541132` on regen12, set by `VITE_EVM_CHAIN_ID` | EVM JSON-RPC, the public gateway's methods. The wallet's bridge reads need `eth_getLogs` (exactly one address and an explicit numeric window of at most 10,000 blocks), `eth_getBlockReceipts` `eth_getProof` for accounts and `unicity_getSealCompanionV1` besides `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`/`ByHash`, `eth_call`, `eth_estimateGas`, `eth_getTransactionReceipt`, `eth_getTransactionCount`, `eth_gasPrice`/fee reads, `eth_getBalance`, `eth_getCode` and `eth_sendRawTransaction`. |
 | `aggregator` | `/aggregator` | aggregator JSON-RPC. The SDK reads trust-base pages from `/api/v1/trustbases` on the same origin. |
 | `faucet` | `/faucet/api` | faucet API: `<faucet>/network`, `<faucet>/claim` |
 | `release` | `/release/nb2-release.json` (or `VITE_NB2_RELEASE`) | the deployment's native bridge v2 release manifest. Its trust bundle and `trust-base.genesis.entryid` are read beside it (the manifest's `trust.bundle` names the bundle). The wallet also checks the release digest before using its B1 authority and continuation calibration. |
 | `trustPin` | `VITE_TRUST_PIN` at build time | the genesis EntryID that the trust history starts from. It is never taken from the server: without a pin, the page says so and does not connect. The manifest's published pin is only compared with it (a mismatch is shown as a warning). Setting it here is a developer override, and the page shows a banner while it is in use. |
 | `network` | `VITE_NETWORK_ID` or 3 | the root network id, needed only when the first trust-base page is not a complete bundle |
 
-The bridge is opened with the plug-in's installation check: the RPC's chain ID, the vault's `config()` equal to the manifest's pinned Γ, and the vault's runtime code hash
-equal to the pinned one. A refusal (`BadDeployment`) means the manifest and the node are not the same deployment (a reset network, a wrong URL or a stale manifest), and nothing is sent.
+The shared plug-in checks the fixed table at `0xff000000000000000000000000000000000000e1`
+against a certified EVM header for partition 8, shard `0x80`. It rebuilds the four storage slots
+from the native vault, recovery and ERC20 factory, checks the vault code hash against the same
+state root and requires the configuration’s SHA-256 inside the code. Keep the independent release
+digest pinned for the gas and return limits.
+
+IndexedDB keeps the installation evidence under the trust pin and exact release digest. The wallet
+verifies the proofs again on reconnect and rebuilds a damaged snapshot from live reads. If neither
+check succeeds, incoming tokens stay *received, not verified* until a successful reconnect.
+New deposits stay disabled. Select a pending deposit and use **Check receipt** to find an earlier
+send without broadcasting again. Existing returns can still finish with the pinned release,
+the original endpoint checks and the usual payment proofs. The page still fetches the published
+files on connect. A saved proof alone cannot send or confirm a transaction.
 
 The [public regen12 build](https://pos.staging.unicity.network/demo/) uses these values. Confirm them against the [repository release pins](../README.md#public-testnet) before building.
 
@@ -126,9 +137,13 @@ The [public regen12 build](https://pos.staging.unicity.network/demo/) uses these
 export VITE_EVM_CHAIN_ID=1451541132
 export VITE_TRUST_PIN=0xeccee8b870b02a78a8fb24f4e71e51a74b95cb6e55e51a39e086577485fd6d69
 export VITE_NB2_RELEASE_SHA256=5a54561deae6b96f0f84cf347984e9f02faff9341632a9dfd6de8a73c653e13d
+export VITE_NB2_RELEASE_PLUGIN=72fda6d09f9b0ce74f44a1711f7091393e68c675
 ```
 
-The hosted build uses the plug-in from `72fda6d09f9b0ce74f44a1711f7091393e68c675`. The [vendored package](../vendor/native-bridge-plugin.provenance.json) is from `8dd9b913`. Setting the three variables alone leaves the local bridge closed because its plug-in revision differs. The PoS visualizer reads the deployment addresses from the public manifest.
+The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `e70a356ed69ce3895a071c3ad3f472b6d5a52ec2`.
+The compatibility pin above names the older plug-in recorded in the unchanged regen12 manifest.
+Use it only with that generation’s authenticated release digest. A release built with the bundled
+revision needs no compatibility override.
 
 The wallet refreshes authenticated UTB history on expiry or a newer signer epoch. Return submissions also require finalized destination import of the epochs they use.
 
@@ -222,7 +237,7 @@ ssh -N -L 18545:localhost:8545 -L 18088:localhost:8088 "${SERVER:?Set SERVER to 
 | `/release/*` | `UPSTREAM_NB2`, or `NB2_DIR=<local copy of GENERATION/bridge/nb2/public>` | `http://127.0.0.1:18081` |
 
 `NB2_DIR` is the easiest way to get the deployment's files: `sudo cp -r <GENERATION>/bridge/nb2/public ./nb2-public` on the server, `scp -r` it, and `NB2_DIR=./nb2-public npm run dev`.
-The test `world.ts` is the plug-in's own offline simulator (native-bridge-plugins `test/release/world.ts` at the vendored commit), with its imports pointed at the bundled `lib/`.
+The test simulator in `test/world.ts` builds certified account proofs for the table and vault and exercises the bundled plug-in.
 
 hCaptcha accepts only hostnames registered for the site key, so the faucet widget does not work on localhost. For local runs, fund the burner
 address another way, for example a transfer from an operator account done on the server.

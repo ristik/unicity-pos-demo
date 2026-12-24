@@ -3,7 +3,7 @@ import { keccak_256 as HE } from '@noble/hashes/sha3.js';
 import { recoveryGeneration, type JsonRpc } from '@unicitylabs/native-bridge-plugin/nb2';
 import { hex, unhex } from '../src/hex.js';
 import { type PayerPolicy } from '../src/recovery.js';
-import { FakeChain, FakeAggregator, key, makeConfig, makeRoot } from './world.js';
+import { nativeRelease, FakeChain, FakeAggregator, key, makeConfig, makeRoot } from './world.js';
 
 const ascii = (s: string) => new TextEncoder().encode(s);
 const hx = (b: Uint8Array) => `0x${hex(b)}`;
@@ -55,7 +55,7 @@ export async function recoveryFixture(ordinary = false, semanticProfileHash?: Ui
   const rpc = rpcOn(chain);
 
   const release = {
-    pins: {},
+    ...nativeRelease,
     recovery: { salt: hx(deployment.salt), address: hx(recovery), runtimeHash: hx(deployment.runtimeHash), pins: hx(deployment.pins),
       ...(ordinary ? { ordinaryRanges: [{ maxEvidenceBytes: 100_000, maxOperations: 10, maxGaps: '64', execution: '1000000' }] } : {}),
       ranges: [

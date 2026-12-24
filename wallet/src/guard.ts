@@ -5,7 +5,7 @@ export const READ_ONLY_OK: ReadonlySet<string> = new Set(['connect', 'balance', 
 /** Steps that need the key to be durable (this page the profile's writer), but not the bridge: the faucet pays the key's address. */
 export const KEY_ONLY: ReadonlySet<string> = new Set(['faucet-load', 'faucet']);
 
-/** The steps that move value or certify something: the session's pinned deployment is checked again right before each (as the reference wallet does). */
+/** The steps that move value or certify something: check the live endpoint before sending. */
 export const VALUE_STEPS: ReadonlySet<string> = new Set(['deposit', 'mint', 'split', 'transfer', 'plan', 'burn', 'redeem', 'fund']);
 
 export interface GuardState {

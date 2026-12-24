@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "8dd9b913db342420233f5dbe2f48df8cbc90ba53",
+  "commit": "e70a356ed69ce3895a071c3ad3f472b6d5a52ec2",
   "branch": "main",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "63adf15f44b908ee6f92b816b04f9b721faa6e9d2fb0f95d504be84c30218268",
-  "integrity": "sha512-WMDWRbhNVUMdqIvCRXlM36ipXj98PGDr+XbKUIqDmMWnBuOw/Tjdj7f9RkW/dJCE+nPHRg+9irOvIQZEJeVR8A==",
+  "sha256": "4531fa3e2113e9525a422b3b0e84a010c2cbd84ccc9442fb1b9f85ceda1d9960",
+  "integrity": "sha512-C57ifWURy/f9GF0NSmPPTSZsUAEXrNd2qjkoLOJ7ABLX/foIVm9VlDEkwWNzSJzmSRx9cdqBvAsmbqVq4ppOBw==",
   "build": [
     "git archive <commit> | tar -x",
     "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
@@ -18,10 +18,10 @@
   "verified": "The SDK and bridge-core tarballs match the demo copies byte for byte.",
   "notes": "The demo uses the SDK disposableTestnet path for its digest-pinned native test release.",
   "toolchain": {
-    "node": "22.23.5",
-    "npm": "10.9.9",
-    "zlib": "1.3.1-e00f703",
+    "node": "24.24.0",
+    "npm": "11.21.2",
+    "zlib": "1.4",
     "note": "The gzip digest is toolchain-dependent. tarSha256 identifies the unpacked tar stream."
   },
-  "tarSha256": "544afff706d1ce8991bcd304a36513192c0ee85e31878395a3611720edf7bd25"
+  "tarSha256": "33df3cf0929d5c22b4f79aec90940282ba9c8749d853bf3fc60ae24d4c38d54e"
 }
