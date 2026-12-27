@@ -175,7 +175,7 @@ export interface Faults {
 }
 
 export class FakeChain implements JsonRpc {
-  public importedTipEpoch = 100n;
+  public importedTipEpoch = 1n; // the fixture issues only epoch-one certificates
   public readonly blocks: Block[] = [];
   public readonly vault: VaultModel;
   public readonly balances = new Map<string, bigint>();

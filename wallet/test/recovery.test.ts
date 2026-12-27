@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { IDBFactory } from 'fake-indexeddb';
 import {
   EvmReader, RecoveryAuthority, RecoverySession, RpcError, SELECTOR, TEST_PARAMS, TOPIC, buildHistory, decodeSignedTx,
-  evidenceOf, recoveryRpcSource, revertData, signTx, verifyReturn, verdictAbi,
+  evidenceOf, redeemCalldata, recoveryRpcSource, revertData, signTx, verifyReturn, verdictAbi,
   type JsonRpc, type GasModel, type RecoveryEvent,
 } from '@unicitylabs/native-bridge-plugin/nb2';
 import { DEFAULTS } from '../src/config.js';
@@ -83,8 +83,9 @@ test('continuation waits for finalized import, resumes throttled signed bytes an
   await nb2.burn(browser, eligible.returnId, kv, async (backup) => assert.ok(JSON.parse(backup).pending.burnRequest), undefined, caps);
   const rec = (await nb2.returnRecord(browser, hx(eligible.returnId)))!;
   const nonce = await browser.bridge.evm.nonce(browser.signer.address);
+  const priorCall = redeemCalldata(unhex(rec.burned!), unhex(rec.eta!), BigInt(rec.a), new Uint8Array());
   const ordinary = await signTx(browser.signer, { chainId: cfg.chainId, nonce, maxFeePerGas: 15n,
-    maxPriorityFeePerGas: 1n, gas: 1_000_000n, to: cfg.vault, value: 0n, data: SELECTOR.redeem });
+    maxPriorityFeePerGas: 1n, gas: 1_000_000n, to: cfg.vault, value: 0n, data: priorCall });
   const durable = (await browser.bridge.journal.retForUpdate(rec.returnId))!;
   durable.sends.push({ hash: hx(ordinary.hash), raw: hx(ordinary.raw), nonce: String(nonce), gas: '1000000', at: '0' });
   durable.status = 'submitted';
@@ -134,7 +135,7 @@ test('continuation waits for finalized import, resumes throttled signed bytes an
       if (method === 'eth_call' && typeof params[1] === 'object') {
         assert.equal((await read()).pending?.raw, sent === 0 ? offered[0] : undefined);
         preflightData = (params[0] as { data: string }).data;
-        if (preflightData === hx(SELECTOR.redeem)) {
+        if (preflightData === hx(priorCall)) {
           throw new RpcError(200, 3, 'execution reverted', hx(revertData('StaleEndpoint', 0n, 2n)));
         }
         assert.equal((params[0] as { from: string }).from, me.evmAddress);

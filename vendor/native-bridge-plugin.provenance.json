@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "e70a356ed69ce3895a071c3ad3f472b6d5a52ec2",
+  "commit": "6e7a9d16f38932215a877bda5d3966022b975845",
   "branch": "main",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "4531fa3e2113e9525a422b3b0e84a010c2cbd84ccc9442fb1b9f85ceda1d9960",
-  "integrity": "sha512-C57ifWURy/f9GF0NSmPPTSZsUAEXrNd2qjkoLOJ7ABLX/foIVm9VlDEkwWNzSJzmSRx9cdqBvAsmbqVq4ppOBw==",
+  "sha256": "eacbe92b9a8db2c474447cb0f3905d8b01bbc90c6cf5a7fdbffa55fbeb5fe709",
+  "integrity": "sha512-YVRImqhCGzoDKpmNzU3Uws7ohPc8/kA5ngzQSpuZcHrjSzBkO6uhlzz57XPdQo1RcDXJLFXtDFjCNgbQONJH1g==",
   "build": [
     "git archive <commit> | tar -x",
     "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
@@ -23,5 +23,5 @@
     "zlib": "1.4",
     "note": "The gzip digest is toolchain-dependent. tarSha256 identifies the unpacked tar stream."
   },
-  "tarSha256": "33df3cf0929d5c22b4f79aec90940282ba9c8749d853bf3fc60ae24d4c38d54e"
+  "tarSha256": "52b8008aaa73e87d9046266e178d6511781be42f8d1119c78a6f633dc94ce0cf"
 }
