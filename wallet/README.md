@@ -153,7 +153,7 @@ export VITE_NB2_RELEASE_SHA256=5a54561deae6b96f0f84cf347984e9f02faff9341632a9dfd
 export VITE_NB2_RELEASE_PLUGIN=72fda6d09f9b0ce74f44a1711f7091393e68c675
 ```
 
-The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `6e7a9d16f38932215a877bda5d3966022b975845`.
+The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `98a6100ec7425c5010fe9d5088310b892be11d55`.
 The compatibility pin above names the older plug-in recorded in the unchanged regen12 manifest.
 Use it only with that generation’s authenticated release digest. A release built with the bundled
 revision needs no compatibility override.

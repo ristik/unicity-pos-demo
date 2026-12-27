@@ -1,28 +1,27 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "6e7a9d16f38932215a877bda5d3966022b975845",
-  "branch": "main",
+  "commit": "98a6100ec7425c5010fe9d5088310b892be11d55",
+  "branch": "fix/upstream-sdk",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "a86a383859893eeb5e8f0764acaa1f04e0f3793c366f02255a04b61828fe47c3",
-  "integrity": "sha512-FCef5m8vbW19C6T9FoDOXGKS1b7jFZcx94dq33RQnsKDZ2VI9uzC8N5wjCplIOcZO0IZSsO+dpL78qDtFgN13w==",
+  "sha256": "902915af98d22fdef1345b3d8eba0637cb77b39d4eb6240a2fa7a3fa8d4014a0",
+  "integrity": "sha512-B3aw2MBSkOJeSZcakUX2KRcoxCLCPPABJRrj8P4RyNUM1vZ6QWdhjnhw9PsKvvzhHghO9bodPTJI3LFyhNXzfw==",
   "build": [
     "git archive <commit> | tar -x",
     "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
     "npm run build --workspace @unicitylabs/native-bridge-plugin (tsc -p tsconfig.json -> lib/)",
     "package.json: drop the file: dependencies on @unicitylabs/bridge-core and @unicitylabs/state-transition-sdk and declare both as peerDependencies \"*\" (written with JSON.stringify(p, null, 2), no trailing newline), so the wallet's own vendored SDK and bridge-core are used",
-    "Apply vendor/sdk-rc.patch to the compiled lib/ files before packing. The patch uses the release candidate\u2019s SDK rules for non-aggregation certificates.",
     "npm pack --ignore-scripts"
   ],
-  "verified": "The bridge-core tarball matches the plug-in copy. The demo supplies the SDK release candidate through the peer dependency.",
-  "notes": "The demo uses the pinned plug-in with the local SDK compatibility patch. The SDK tarball is unchanged.",
+  "verified": "The SDK and bridge-core tarballs match the plug-in copies byte for byte.",
+  "notes": "The certificate verifier is built from the plug-in source.",
   "toolchain": {
     "node": "24.24.0",
     "npm": "11.21.2",
     "zlib": "1.4",
     "note": "The gzip digest is toolchain-dependent. tarSha256 identifies the unpacked tar stream."
   },
-  "tarSha256": "73dbe91da2ac1325f922ed586631dc08c90ffea74c65693ee088163cd3e9641d"
+  "tarSha256": "caffb9a768d0125ad1752b8efd2095cd15c760ac17e28762acb09f86041c1ad0"
 }
