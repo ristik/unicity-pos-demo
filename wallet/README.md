@@ -131,6 +131,19 @@ send without broadcasting again. Existing returns can still finish with the pinn
 the original endpoint checks and the usual payment proofs. The page still fetches the published
 files on connect. A saved proof alone cannot send or confirm a transaction.
 
+### Next network
+
+Build from the verified release directory with the inventory digest from the operator's authenticated announcement. The builder checks the manifest, bridge release and genesis pin against that inventory. It derives the RPC path, root network, signed history pin and bridge digest from those files.
+
+```sh
+npm ci
+npm run build:release -- "$RELEASE_DIR" "$RELEASE_DIGEST"
+```
+
+Serve `dist/` under `/demo/` on the same origin as the release, RPC, faucet and aggregator. The wallet creates a separate profile for each chain ID. A new network starts with fresh settings and keys. No user setup is needed.
+
+### Previous network
+
 The [public regen12 build](https://pos.staging.unicity.network/demo/) uses these values. Confirm them against the [repository release pins](../README.md#public-testnet) before building.
 
 ```sh
@@ -140,7 +153,7 @@ export VITE_NB2_RELEASE_SHA256=5a54561deae6b96f0f84cf347984e9f02faff9341632a9dfd
 export VITE_NB2_RELEASE_PLUGIN=72fda6d09f9b0ce74f44a1711f7091393e68c675
 ```
 
-The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `e70a356ed69ce3895a071c3ad3f472b6d5a52ec2`.
+The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `6e7a9d16f38932215a877bda5d3966022b975845`.
 The compatibility pin above names the older plug-in recorded in the unchanged regen12 manifest.
 Use it only with that generation’s authenticated release digest. A release built with the bundled
 revision needs no compatibility override.

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:release": "node build-release.mjs",
     "preview": "vite preview",
     "test": "tsc --noEmit -p tsconfig.test.json && tsx --test test/*.test.ts"
   },

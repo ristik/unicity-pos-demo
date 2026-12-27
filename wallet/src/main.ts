@@ -26,7 +26,7 @@ import * as nb2 from './nb2.js';
 import { checkReleaseDigest, checkRevision, fetchRelease, type Published } from './release.js';
 import { PolicyPrefill, ReturnGasShortfall, defaultPayerPolicy, encodeReturnBackup, prefillPolicy, readPayerPolicy } from './recovery.js';
 import { chooseReturnBackup, type SaveReturnBackup } from './return-backup.js';
-import { load, loadJson, PROFILE, remove, save, saveJson } from './store.js';
+import { load, loadJson, PROFILE, STORAGE_PROFILE, remove, save, saveJson } from './store.js';
 import { getToken, initTokens, listTokens, patchToken, putToken, putTokens, tokensOpen, type Phase, type TokenRecord } from './tokens.js';
 import { begin, end, fact, installFetchTrace, reportStepFailure, type Trace } from './trace.js';
 import { bootstrapTrust, entries, refreshTrust } from './trust.js';
@@ -56,7 +56,7 @@ let storeProblem: string | null = 'starting: the wallet is read-only until the w
 let ready = false;
 /** the key is committed to the durable store and this page is the profile's writer: only then is its address shown or funded */
 let keyDurable = false;
-const kv = new IdbKv(PROFILE);
+const kv = new IdbKv(STORAGE_PROFILE);
 const traces = new Map<string, Trace>();
 type StepResult = string | { waiting: string; tokenId: string };
 const status = new Map<string, { ok: boolean; text: string; waitingForToken?: string; faucetHelp?: boolean }>();
@@ -281,7 +281,7 @@ const recipientField = () => h('input', { placeholder: 'EVM address (default: th
 const planRecipient = recipientField();
 const burnRecipient = recipientField();
 const policyInput = h('textarea', { id: 'return-policy', rows: '5', 'aria-label': 'return payer policy',
-  placeholder: 'Paste the day-of-demo payer policy JSON',
+  placeholder: 'Test limits appear after the wallet connects',
 });
 // Clear policies retained by the earlier build. The current input stays in this page only.
 remove('return.policy');
@@ -869,7 +869,7 @@ function flowCard(): HTMLElement {
   if (!peers.size) peerSelect.append(h('option', { value: '' }, handoff ? 'no other tab yet: click "take part in handoff" in the other tab' : 'click "take part in handoff" here and in the other tab'));
   return card('Asset flow',
     h('div', { class: 'row' }, h('span', {}, 'token: '), picker, t?.tokenId ? mono(t.tokenId) : ''),
-    h('details', { open: true }, h('summary', {}, 'Return payer policy'), h('p', { class: 'what' }, 'Testnet defaults are filled in at connect, from the release limits and the current gas price. Edit the gas, byte, nonce and fee ceilings, and optionally list public archive origins or /archive-rpc. The policy stays in this tab until reload. Use one payer for the full return.'),
+    h('details', { open: true }, h('summary', {}, 'Return payer policy'), h('p', { class: 'what' }, 'The wallet fills in test limits when it connects. Check the fee budget before returning your tokens. You can leave the other fields as they are. Use the same wallet for the whole return.'),
       policyNote ? h('p', { class: 'muted' }, policyNote) : null,
       policyInput, h('div', { class: 'row' }, h('button', { disabled: !session, onclick: () => void resetDefaultPolicy().then(render, (e) => fact('error', String(e))) }, 'reset to testnet defaults'))),
     t?.returnId && (t.eta || t.burning) ? h('button', { disabled: !!busy || !ready, onclick: () => void step('return-backup', async () => {
@@ -1009,7 +1009,7 @@ function render(): void {
  */
 async function start(): Promise<void> {
   try {
-    const w = await acquireWriter(PROFILE);
+    const w = await acquireWriter(STORAGE_PROFILE);
     if (!w.ok) storeProblem = w.problem;
     else {
       me = (await loadOrCreateDurable(kv)).burner;

@@ -10,7 +10,11 @@ const profile = (): string => {
   }
 };
 export const PROFILE = profile().replace(/[^a-z0-9]/gi, '').slice(0, 8) || 'a';
-const key = (k: string): string => `unicity-demo.${PROFILE}.${k}`;
+// A new genesis at the same origin needs a new key and settings. Keep the
+// existing profile name for tab labels, and leave old records recoverable.
+const chain = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_EVM_CHAIN_ID;
+export const STORAGE_PROFILE = chain ? `${chain}.${PROFILE}` : PROFILE;
+const key = (k: string): string => `unicity-demo.${STORAGE_PROFILE}.${k}`;
 
 let warned = false;
 /** What could not be written to storage: this page still reads it back until it is closed. */

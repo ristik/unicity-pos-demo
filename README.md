@@ -1,19 +1,23 @@
 # Unicity PoS demo
 
-Two browser demos run on the public Unicity testnet. Use disposable keys and test UCT only. A network reset clears balances and transaction history.
+Open either demo in Firefox or Chromium. The next network starts with fresh accounts and balances. Use the links in the operator’s authenticated announcement. Use disposable keys and test UCT only. A network reset clears balances and transaction history.
 
 ## Run the demos
 
 ### Move UCT between the EVM and Unicity
 
-1. Open the [demo wallet](https://pos.staging.unicity.network/demo/) in a fresh browser profile. It creates a local test key for both your EVM account and your Unicity identity. Check the network and bridge deployment against the [pins below](#public-testnet).
+1. Open the [demo wallet](https://pos.staging.unicity.network/demo/) in a fresh browser profile. It creates a local test key for both your EVM account and your Unicity identity. Check the chain and bridge against the [release files](#next-network).
 2. Complete hCaptcha and select **Claim UCT**, or fund the displayed address from the [faucet](https://pos.staging.unicity.network/faucet/). Wait for the balance to update. Deposit a small amount, mint the corresponding token and split it into two parts.
 3. Choose **open tab B** and select **take part in handoff** in both tabs. Transfer one part to B. Wait for B to verify the token. Send B some test UCT for gas from A or fund B directly.
-4. In B, select the received part and run **Plan return**. Check the recipient, fee limits and balance before burning. Save the private return backup when prompted. Run **Redeem** and follow any prompts to continue until the wallet shows the certified payment. Keep the same wallet profile and backup if you need to resume.
+4. In B, select the received part and run **Plan return**. The wallet fills in the return limits when it connects. Check the recipient, fee budget and balance before burning. Save the private return backup when prompted. Run **Redeem** and follow any prompts to continue until the wallet shows the certified payment. Keep the same wallet profile and backup if you need to resume.
 
 ### Inspect the validator registry
 
-Open the [PoS registry](https://pos.staging.unicity.network/demo/pos.html). This page is read-only. Check the active election module, then compare the current committee, stakes and voting thresholds with the signed trust-base history. Watch the election countdown and the next committee change. Regen12 targets 20-minute epochs. Both the time and progress thresholds must be met. The **what if** controls change only the local calculation. On a network whose validator registry measures validator service, the page instead shows the next and last election, the current validators (locked stake, the part that counts for votes, actual votes and service), and the applicants. That view needs a registry that chooses validators by stake.
+Open the [PoS registry](https://pos.staging.unicity.network/demo/pos.html). This page is read-only. See the next election, the last result, the current validators and applicants. Compare locked stake with the part that counts for votes and the votes each validator actually holds. The countdown uses both root rounds and certified time.
+
+## Next network
+
+The operator’s announcement gives the release URL and the SHA-256 of `SHA256SUMS`. Use the checked `manifest.json` for the chain ID, block-zero hash, RPC URL and trust pin. The same inventory covers `nb2-release.json`. The wallet verifies its digest and uses the pinned history to check the bridge. See [building from the release](wallet/README.md#next-network).
 
 ## Public testnet
 
@@ -43,9 +47,9 @@ The aggregator uses `/aggregator` on the same origin. The [signed trust-base his
 
 ## Vendored packages
 
-The hosted build uses this demo at [`db03173`](https://github.com/ristik/unicity-pos-demo/tree/db0317333583c40d2c254a31a2dea4eccb4c8dc5) with the native bridge plug-in repacked at the served revision above. The checked-in [plug-in tarball](vendor/native-bridge-plugin.provenance.json) is version 0.1.0 from `e70a356e`. For a local build against regen12, use the [wallet build pins](wallet/README.md#configuration), including the exact release digest and the compatible plug-in revision. The local wallet verifies the bridge addresses against the certified genesis table.
+The hosted build uses this demo at [`db03173`](https://github.com/ristik/unicity-pos-demo/tree/db0317333583c40d2c254a31a2dea4eccb4c8dc5) with the native bridge plug-in repacked at the served revision above. The checked-in [plug-in tarball](vendor/native-bridge-plugin.provenance.json) is version 0.1.0 from `6e7a9d16f38932215a877bda5d3966022b975845`. For a local build against regen12, use the [wallet build pins](wallet/README.md#configuration), including the exact release digest and the compatible plug-in revision. The local wallet verifies the bridge addresses against the certified genesis table.
 
-The repository also vendors `@unicitylabs/state-transition-sdk` 4.0.0-utb.c5840ef and `@unicitylabs/bridge-core` 0.1.0-bridge.2. Their provenance files are in `vendor/`.
+SDK 4.0.0 is unreleased. The demo uses [the pinned SDK build](vendor/state-transition-sdk.provenance.json) from commit `c5840ef5f59201c52ea6cf7034ee02cb48d54007` and `@unicitylabs/bridge-core` 0.1.0-bridge.2.
 
 ## Build
 
