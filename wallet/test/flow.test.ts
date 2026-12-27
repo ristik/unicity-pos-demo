@@ -22,7 +22,7 @@ import { chooseReturnBackup } from '../src/return-backup.js';
 import { checkReleaseDigest, checkRevision } from '../src/release.js';
 import { begin, end } from '../src/trace.js';
 import { getToken, initTokens, patchToken, putToken } from '../src/tokens.js';
-import { WORLD_GAS, key, setup, VAULT } from './world.js';
+import { nativeRelease, TABLE, WORLD_GAS, key, setup, VAULT } from './world.js';
 
 (globalThis as { IDBKeyRange?: unknown }).IDBKeyRange = IDBKeyRange;
 
@@ -33,10 +33,11 @@ async function world() {
   const me = burnerFrom(secret);
   w.chain.fund(new LocalKeySigner(secret).address, 10n ** 24n);
   const intents: string[] = [];
-  const open = async (kv = new IdbKv('a', factory), backup: (i: { next: string }) => Promise<void> = async (i) => void intents.push(i.next)) => {
+  const open = async (kv = new IdbKv('a', factory), backup: (i: { next: string }) => Promise<void> = async (i) => void intents.push(i.next),
+    allowReturnsOnly = false, sha256 = 'a'.repeat(64)) => {
     const s = await nb2.openSession({
       settings: DEFAULTS, me, trust: w.root.trust, journal: kv, rpc: w.chain, aggregator: w.agg, gas: WORLD_GAS,
-      published: { release: { pins: {} }, pins: w.pins, bundle: w.root.bundle, publishedPin: '', pluginCommit: null, url: '' },
+      allowReturnsOnly, published: { sha256, release: nativeRelease, pins: w.pins, bundle: w.root.bundle, publishedPin: '', pluginCommit: null, url: '' },
       backup, refreshTrust: async () => undefined,
     });
     return { s, kv };
@@ -138,6 +139,7 @@ test('deposit, mint, receive, burn and redeem through a local fixture without or
   const call = w.chain.call.bind(w.chain);
   const selector = hex(keccak_256(new TextEncoder().encode('SealTooSoon(uint256)')).subarray(0, 4));
   t.mock.method(w.chain, 'call', async (method: string, params: unknown[]) => {
+    if (method === 'eth_getProof' && params[0] === '0x' + TABLE) throw new Error('table proof unavailable');
     if (sealTooSoon && method === 'eth_call' && (params[0] as { data: string }).data.startsWith(`0x${hex(SELECTOR.redeem)}`)) {
       throw new RpcError(200, 3, 'execution reverted', `0x${selector}${'a4'.padStart(64, '0')}`);
     }
@@ -151,7 +153,14 @@ test('deposit, mint, receive, burn and redeem through a local fixture without or
   assert.deepEqual(waiting?.sends, []);
   assert.equal(waiting?.burnRequest, signed?.burnRequest);
   sealTooSoon = false;
-  const paid = await nb2.redeem(s, rp.returnId, () => undefined, 5, 0, kv);
+  // A pre-upgrade holder can pay a burn without the table. The same session cannot send a deposit.
+  const [cache] = await kv.list('bridge-evidence/');
+  await kv.put(cache, '{');
+  const {s: returnsOnly} = await w.open(kv, undefined, true);
+  assert.match(returnsOnly.depositsDisabled!, /table proof unavailable/);
+  await assert.rejects(nb2.planDeposit(returnsOnly, 1n), /Deposits disabled/);
+  assert.equal((await nb2.sendDeposit(returnsOnly, plan.intent)).depositNumber, dep.depositNumber);
+  const paid = await nb2.redeem(returnsOnly, rp.returnId, () => undefined, 5, 0, kv);
   assert.equal(w.agg.calls, afterBurn);
   end(trace);
   assert.equal(paid.state, 'paid');
@@ -162,9 +171,86 @@ test('deposit, mint, receive, burn and redeem through a local fixture without or
   assert.equal(w.chain.vault.state().outstanding, 60n); // `keep` is still on Unicity
 
   // a cold start finds the return paid in the journal
-  const cold = await w.open(new IdbKv('a', w.factory));
+  const cold = await w.open(new IdbKv('a', w.factory), undefined, true);
   const rec = await nb2.returnRecord(cold.s, `0x${hex(rp.returnId)}`);
   assert.equal(rec?.status, 'paid');
+});
+
+test('a valid runtime and config cannot replace the vault listed in certified state', async () => {
+  const w = await world();
+  w.chain.listedVault = new Uint8Array(20).fill(0xcc);
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  await assert.rejects(w.open(), /certified genesis bridge table/);
+  assert.ok(!w.chain.calls.includes('eth_sendRawTransaction'));
+});
+
+test('an incoming payment waits for a successful bridge check on reconnect', async () => {
+  const w = await world();
+  const {s} = await w.open();
+  const p = await nb2.planDeposit(s, 100n);
+  await nb2.sendDeposit(s, p.intent);
+  const {token} = await nb2.mint(s, p.intent);
+  const bob = burnerFrom(key('bob'));
+  const sent = await nb2.finishTransfer(s, token, await nb2.prepareTransfer(s, token, bob.publicKey));
+  const kv = new IdbKv('bob', w.factory);
+  w.chain.listedVault = new Uint8Array(20).fill(0xcc);
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  const blocked = await w.open(kv, undefined, true);
+  await assert.rejects(acceptToken(blocked.s.bridge, hex(sent), bob.publicKey), /Received, not verified/);
+  w.chain.listedVault = VAULT;
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  const verified = await w.open(kv, undefined, true);
+  assert.equal((await acceptToken(verified.s.bridge, hex(sent), bob.publicKey)).verified.amount, 100n);
+});
+
+test('without table evidence a submitted deposit can finish but a planned one cannot broadcast', async t => {
+  const w = await world();
+  const {s, kv} = await w.open();
+  const p = await nb2.planDeposit(s, 100n);
+  const unsent = await nb2.planDeposit(s, 50n);
+  const call = w.chain.call.bind(w.chain);
+  let lost = true;
+  t.mock.method(w.chain, 'call', async (method: string, params: unknown[]) => {
+    if (method === 'eth_getTransactionReceipt' && lost) throw new Error('receipt unavailable');
+    if (params[0] === '0x' + TABLE) throw new Error('table unavailable');
+    return call(method, params);
+  });
+  await assert.rejects(nb2.sendDeposit(s, p.intent), /receipt unavailable/);
+  lost = false;
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  for (const k of await kv.list('bridge-evidence/')) await kv.delete(k);
+  const {s: reopened} = await w.open(kv, undefined, true);
+  assert.match(reopened.depositsDisabled!, /table unavailable/);
+  w.chain.calls.length = 0;
+  await assert.rejects(nb2.sendDeposit(reopened, unsent.intent), /Deposits disabled/);
+  await nb2.sendDeposit(reopened, p.intent);
+  assert.equal((await nb2.mint(reopened, p.intent)).amount, 100n);
+  assert.ok(!w.chain.calls.includes('eth_sendRawTransaction'));
+});
+
+test('saved proofs are checked offline, rebuilt after damage and scoped to the release', async () => {
+  const w = await world();
+  const {kv} = await w.open();
+  const [cache] = await kv.list('bridge-evidence/');
+  const saved = JSON.parse((await kv.get(cache))!);
+  const proof = Object.keys(saved.reads).find(key => key.includes(TABLE))!;
+  saved.reads[proof].accountProof = [];
+  await kv.put(cache, JSON.stringify(saved));
+  w.chain.calls.length = 0;
+  await w.open(kv);
+  assert.ok(w.chain.calls.includes('eth_getProof'));
+  w.chain.calls.length = 0;
+  await w.open(kv);
+  assert.deepEqual(w.chain.calls, []);
+  w.chain.code.delete(TABLE);
+  await w.chain.mine([]);
+  await w.chain.mine([]);
+  await assert.rejects(w.open(kv, undefined, false, 'b'.repeat(64)), /certified genesis bridge table/);
+  assert.equal((await kv.list('bridge-evidence/')).length, 1);
 });
 
 test('the installation check refuses another deployment, and nothing is sent', async () => {
@@ -172,7 +258,7 @@ test('the installation check refuses another deployment, and nothing is sent', a
   const bad = { ...w.pins, vaultRuntimeCodeHash: Uint8Array.from(w.pins.vaultRuntimeCodeHash, (x, i) => (i === 3 ? x ^ 1 : x)) };
   await assert.rejects(() => nb2.openSession({
     settings: DEFAULTS, me: w.me, trust: w.root.trust, journal: new IdbKv('a', w.factory), rpc: w.chain, aggregator: w.agg, gas: WORLD_GAS,
-    published: { release: { pins: {} }, pins: bad, bundle: w.root.bundle, publishedPin: '', pluginCommit: null, url: '' }, backup: async () => undefined, refreshTrust: async () => undefined,
+    published: { release: nativeRelease, pins: bad, bundle: w.root.bundle, publishedPin: '', pluginCommit: null, url: '' }, backup: async () => undefined, refreshTrust: async () => undefined,
   }), (e: unknown) => e instanceof Error && /BadDeployment/.test(e.message));
 });
 

@@ -15,7 +15,7 @@ import { IdbKv } from '../src/idb.js';
 import { burnerFrom } from '../src/keys.js';
 import * as nb2 from '../src/nb2.js';
 import { chooseReturnBackup } from '../src/return-backup.js';
-import { VAULT, WORLD_GAS, key, setup } from './world.js';
+import { nativeRelease, VAULT, WORLD_GAS, key, setup } from './world.js';
 
 (globalThis as { IDBKeyRange?: unknown }).IDBKeyRange = IDBKeyRange;
 
@@ -40,7 +40,7 @@ test('an invented peer Paid holds Redeem only until the horizon, then this walle
   const kv = new IdbKv('a', new IDBFactory());
   const s = await nb2.openSession({
     settings: DEFAULTS, me: burnerFrom(secret), trust: w.root.trust, journal: kv, rpc, aggregator: w.agg, gas: WORLD_GAS,
-    published: { release: { pins: {} }, pins: w.pins, bundle: w.root.bundle, publishedPin: '', pluginCommit: null, url: '' },
+    published: { release: nativeRelease, pins: w.pins, bundle: w.root.bundle, publishedPin: '', pluginCommit: null, url: '' },
     backup: async () => undefined, refreshTrust: async () => undefined,
   });
   const plan = await nb2.planDeposit(s, 50n);
