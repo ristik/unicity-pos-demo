@@ -6,22 +6,23 @@
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "eacbe92b9a8db2c474447cb0f3905d8b01bbc90c6cf5a7fdbffa55fbeb5fe709",
-  "integrity": "sha512-YVRImqhCGzoDKpmNzU3Uws7ohPc8/kA5ngzQSpuZcHrjSzBkO6uhlzz57XPdQo1RcDXJLFXtDFjCNgbQONJH1g==",
+  "sha256": "a86a383859893eeb5e8f0764acaa1f04e0f3793c366f02255a04b61828fe47c3",
+  "integrity": "sha512-FCef5m8vbW19C6T9FoDOXGKS1b7jFZcx94dq33RQnsKDZ2VI9uzC8N5wjCplIOcZO0IZSsO+dpL78qDtFgN13w==",
   "build": [
     "git archive <commit> | tar -x",
     "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
     "npm run build --workspace @unicitylabs/native-bridge-plugin (tsc -p tsconfig.json -> lib/)",
     "package.json: drop the file: dependencies on @unicitylabs/bridge-core and @unicitylabs/state-transition-sdk and declare both as peerDependencies \"*\" (written with JSON.stringify(p, null, 2), no trailing newline), so the wallet's own vendored SDK and bridge-core are used",
+    "Apply vendor/sdk-rc.patch to the compiled lib/ files before packing. The patch uses the release candidate\u2019s SDK rules for non-aggregation certificates.",
     "npm pack --ignore-scripts"
   ],
-  "verified": "The SDK and bridge-core tarballs match the demo copies byte for byte.",
-  "notes": "The demo uses the SDK disposableTestnet path for its digest-pinned native test release.",
+  "verified": "The bridge-core tarball matches the plug-in copy. The demo supplies the SDK release candidate through the peer dependency.",
+  "notes": "The demo uses the pinned plug-in with the local SDK compatibility patch. The SDK tarball is unchanged.",
   "toolchain": {
     "node": "24.24.0",
     "npm": "11.21.2",
     "zlib": "1.4",
     "note": "The gzip digest is toolchain-dependent. tarSha256 identifies the unpacked tar stream."
   },
-  "tarSha256": "52b8008aaa73e87d9046266e178d6511781be42f8d1119c78a6f633dc94ce0cf"
+  "tarSha256": "73dbe91da2ac1325f922ed586631dc08c90ffea74c65693ee088163cd3e9641d"
 }

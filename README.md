@@ -47,9 +47,9 @@ The aggregator uses `/aggregator` on the same origin. The [signed trust-base his
 
 ## Vendored packages
 
-The hosted build uses this demo at [`db03173`](https://github.com/ristik/unicity-pos-demo/tree/db0317333583c40d2c254a31a2dea4eccb4c8dc5) with the native bridge plug-in repacked at the served revision above. The checked-in [plug-in tarball](vendor/native-bridge-plugin.provenance.json) is version 0.1.0 from `6e7a9d16f38932215a877bda5d3966022b975845`. For a local build against regen12, use the [wallet build pins](wallet/README.md#configuration), including the exact release digest and the compatible plug-in revision. The local wallet verifies the bridge addresses against the certified genesis table.
+The hosted build uses this demo at [`db03173`](https://github.com/ristik/unicity-pos-demo/tree/db0317333583c40d2c254a31a2dea4eccb4c8dc5) with the native bridge plug-in repacked at the served revision above. The checked-in [plug-in tarball](vendor/native-bridge-plugin.provenance.json) is version 0.1.0 from `6e7a9d16f38932215a877bda5d3966022b975845`. For a local build against regen12, use the [wallet build pins](wallet/README.md#configuration), including the exact release digest and the compatible plug-in revision. The local wallet verifies the bridge addresses against the certified genesis table. The [compatibility patch](vendor/sdk-rc.patch) uses the SDK’s certificate rules for EVM blocks and retains the bridge’s 16-signature limit.
 
-SDK 4.0.0 is unreleased. The demo uses [the pinned SDK build](vendor/state-transition-sdk.provenance.json) from commit `c5840ef5f59201c52ea6cf7034ee02cb48d54007` and `@unicitylabs/bridge-core` 0.1.0-bridge.2.
+SDK 4.0.0 is unreleased. The demo uses [the npm release candidate 4.0.0-rc.4152485](vendor/state-transition-sdk.provenance.json) from commit `4152485abd609b9fb6937289088a83f1a3ac37a6` and `@unicitylabs/bridge-core` 0.1.0-bridge.2.
 
 ## Build
 

@@ -2,16 +2,11 @@
 import type { TrustInput } from '@unicitylabs/native-bridge-plugin';
 import { EvmReader } from '@unicitylabs/native-bridge-plugin/nb2';
 import { UnicityCertificate } from '@unicitylabs/state-transition-sdk/lib/api/bft/UnicityCertificate.js';
-import { UnicityCertificateVerifier } from '@unicitylabs/state-transition-sdk/lib/api/bft/verification/UnicityCertificateVerifier.js';
-import { UnicitySealQuorumSignaturesVerificationRule } from '@unicitylabs/state-transition-sdk/lib/api/bft/verification/rule/UnicitySealQuorumSignaturesVerificationRule.js';
 import { Secp256k1SignatureVerifier } from '@unicitylabs/state-transition-sdk/lib/crypto/secp256k1/Secp256k1SignatureVerifier.js';
 import { eqBytes, hex } from '../hex.js';
 import type { Chain } from './chain.js';
 
 const signatureVerifier = new Secp256k1SignatureVerifier();
-const verifier = new UnicityCertificateVerifier(
-  new UnicitySealQuorumSignaturesVerificationRule(signatureVerifier, undefined, { maxSignatures: 16 }),
-);
 
 export function fifthValidator(trust: TrustInput) {
   const entries = trust.history.entries;
@@ -52,8 +47,7 @@ export class JoinEvidence {
       || !uc.inputRecord.blockHash || !eqBytes(uc.inputRecord.blockHash, at.hash)) {
       throw new Error(`UC for block ${block} does not bind the expected EVM header, partition and shard`);
     }
-    const result = await verifier.verifyCertificate(trust.history, uc, { partitionId: uc.unicityTreeCertificate.partitionIdentifier });
-    if (String(result.status) !== 'OK') throw new Error(`UC for block ${block} failed pinned UTB verification`);
+    await trust.verifyEmbeddedUc(uc);
     return { seal, hash: `0x${hex(at.hash)}` };
   }
 
