@@ -17,7 +17,9 @@ Open the [PoS registry](https://pos.staging.unicity.network/demo/pos.html). This
 
 ## Next network
 
-The operator’s announcement gives the release URL and the SHA-256 of `SHA256SUMS`. Use the checked `manifest.json` for the chain ID, block-zero hash, RPC URL and trust pin. The same inventory covers `nb2-release.json`. The wallet verifies its digest and uses the pinned history to check the bridge. See [building from the release](wallet/README.md#next-network).
+The operator’s announcement gives the release URL and two inventory digests. For the demo, check the SHA-256 of the release directory’s `SHA256SUMS`. The validator container has its own inventory. Use the checked `manifest.json` for the chain ID, block-zero hash, RPC URL and trust pin. The release inventory also covers `nb2-release.json`. The wallet verifies its digest and uses the pinned history to check the bridge. See [building from the release](wallet/README.md#next-network).
+
+The next network uses node revision `33b34319a72d395b79759b716194a379f8828751` and wallet plug-in revision `98a6100ec7425c5010fe9d5088310b892be11d55`. The registry shows how much stake counts for votes and how many votes each validator holds. A validator waiting to leave stays on duty and earns rewards until the handoff takes effect.
 
 ## Public testnet
 
@@ -49,7 +51,7 @@ The aggregator uses `/aggregator` on the same origin. The [signed trust-base his
 
 The hosted build uses this demo at [`db03173`](https://github.com/ristik/unicity-pos-demo/tree/db0317333583c40d2c254a31a2dea4eccb4c8dc5) with the native bridge plug-in repacked at the served revision above. The checked-in [plug-in tarball](vendor/native-bridge-plugin.provenance.json) is version 0.1.0 from `98a6100ec7425c5010fe9d5088310b892be11d55`. For a local build against regen12, use the [wallet build pins](wallet/README.md#configuration), including the exact release digest and the compatible plug-in revision. The local wallet verifies the bridge addresses against the certified genesis table. The plug-in verifies EVM certificates with the SDK’s rules and the bridge’s 16-signature limit.
 
-SDK 4.0.0 is unreleased. The demo uses [the npm release candidate 4.0.0-rc.4152485](vendor/state-transition-sdk.provenance.json) from commit `4152485abd609b9fb6937289088a83f1a3ac37a6` and `@unicitylabs/bridge-core` 0.1.0-bridge.2.
+Proof verification on the next network requires SDK 4.0.0. The demo uses [the npm release candidate 4.0.0-rc.4152485](vendor/state-transition-sdk.provenance.json) from commit `4152485abd609b9fb6937289088a83f1a3ac37a6` and `@unicitylabs/bridge-core` 0.1.0-bridge.2.
 
 ## Build
 

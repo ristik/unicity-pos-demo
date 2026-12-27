@@ -7,6 +7,7 @@
  * contract call reverts, so the page cannot lean on the older reads.
  *
  * Run, after `npm run build`: PLAYWRIGHT_MODULE=<playwright-core> npx tsx e2e/pos-quality.ts
+ * For a release build, set VITE_EVM_CHAIN_ID to the chain ID used at build time.
  * With SCREENSHOTS=<directory> it also saves a screenshot of each case.
  */
 import assert from 'node:assert/strict';
@@ -110,7 +111,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/cbor' }).end(trust.response(BigInt(url.searchParams.get('from') ?? '1')));
     return;
   }
-  if (url.pathname === '/rpc' && req.method === 'POST') {
+  if (url.pathname === rpcPath && req.method === 'POST') {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -203,6 +204,9 @@ if (!existsSync(resolve(dist, 'pos.html'))) throw new Error('wallet/dist/pos.htm
 await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 const port = (server.address() as { port: number }).port;
 const playwright = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+const chain = process.env.VITE_EVM_CHAIN_ID;
+const rpcPath = chain ? `/rpc/${chain}` : '/rpc';
+const profile = chain ? `${chain}.a` : 'a';
 const shots = process.env.SCREENSHOTS;
 let failures = 0;
 try {
@@ -214,7 +218,9 @@ try {
           Object.assign(state, { scenario, reads: [], down: false });
           const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme });
           // the trust history is shown only under a pinned first entry; the page takes it from its Network settings here
-          await context.addInitScript((s: string) => localStorage.setItem('unicity-demo.a.settings', s), JSON.stringify({ trustPin: trust.pin, network: NETWORK }));
+          await context.addInitScript(({ profile, settings }: { profile: string; settings: string }) => {
+            localStorage.setItem(`unicity-demo.${profile}.settings`, settings);
+          }, { profile, settings: JSON.stringify({ trustPin: trust.pin, network: NETWORK }) });
           const page = await context.newPage();
           const errors: string[] = [];
           page.on('pageerror', (e: unknown) => errors.push(String(e)));
