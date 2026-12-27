@@ -144,9 +144,9 @@ const checks: Record<string, (page: Page) => Promise<void>> = {
     assert.match(last, /No change was made/);
     const rows = await texts(page, '.quality-validators tbody tr');
     assert.equal(rows.length, 5);
-    assert.match(rows[0]!, /#1 .*400 UCT.*200 UCT.*2 \(22\.2%\).*40 of 40.*7 of 8.*8 of 8.*Good/s);
+    assert.match(rows[0]!, /#1 .*400 UCT.*200 UCT.*20 \(22\.2%\).*40 of 40.*7 of 8.*8 of 8.*Good/s);
     assert.doesNotMatch(rows[0]!, /fewer for now/);
-    assert.match(rows[1]!, /1 \(11\.1%\).*fewer for now: stake allows 2/s);
+    assert.match(rows[1]!, /10 \(11\.1%\).*fewer for now: stake allows 20/s);
     assert.match(await text(page, '.quality-validators'), /Stake above 200 UCT adds no votes/);
     assert.match(rows[1]!, /#2 .*0 of 40.*no turns.*4 of 8.*Below the limit.*signatures, EVM block turns/s);
     assert.match(rows[2]!, /#3 .*4 of 8.*Below the limit.*consensus turns/s);
@@ -220,7 +220,9 @@ try {
           page.on('pageerror', (e: unknown) => errors.push(String(e)));
           const label = `${engine} ${width}px ${scheme} ${scenario}`;
           try {
-            await page.goto(`http://127.0.0.1:${port}/demo/pos.html`);
+            // The stale case needs a second poll after the stub goes offline.
+            const poll = scenario === 'stale' ? '?poll=500' : '';
+            await page.goto(`http://127.0.0.1:${port}/demo/pos.html${poll}`);
             await checks[scenario]!(page);
             assert.ok(state.reads.length > 0 && state.reads.every((c) => c.to === VR && c.tag === blockTag()), 'measured-service reads go to VR at one block');
             if (scenario === 'old') assert.deepEqual([...new Set(state.reads.map((c) => c.name))], ['vrQualityStatus', 'vrQualityPolicy']);

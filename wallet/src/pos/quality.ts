@@ -37,7 +37,7 @@ export interface Classes { healthy: bigint; poor: bigint; unmeasured: bigint; si
 export interface LastElection {
   exists: boolean;
   assessment: { predecessor: string; evaluatedAt: Clock; mode: bigint; outcome: bigint; reason: bigint; classes: Classes; departures: bigint[] };
-  evidence: { rootEpoch: bigint; shardEpoch: bigint; assignmentDigest: string; n: bigint; samples: bigint; rows: Row[] };
+  evidence: { rootEpoch: bigint; shardEpoch: bigint; assignmentDigest: string; n: bigint; samples: bigint; counted: bigint; rows: Row[] };
   evaluatedSeats: Seat[];
 }
 
@@ -87,6 +87,7 @@ function check(q: QualityModel): void {
   need(e.n === BigInt(n) && e.rows.length === n && x.departures.length === n, 'last election: lengths differ');
   need(x.mode <= 2n && x.outcome <= 3n && x.reason <= 4n && x.departures.every((d) => d <= 7n), 'last election: unknown value');
   need(x.evaluatedAt.progress <= s.nowClock.progress && x.evaluatedAt.ucTime <= s.nowClock.ucTime, 'last election is later than now');
+  need(within(e.counted, n), 'last election: counted validators');
   need(Object.values(x.classes).every((m) => within(m as bigint, n)), 'last election: ratings');
   need(e.rows.every((r) => r.inclusions <= e.samples && r.rootSuccesses <= r.rootTurns && r.evmSuccesses <= r.evmTurns), 'last election: counts');
 }

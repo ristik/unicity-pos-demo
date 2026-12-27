@@ -158,7 +158,7 @@ test('a request that gets no answer ends', async () => {
 
 test('stake above the ceiling gives no votes', async () => {
   const q = await read(capped(fixture('hold')));
-  assert.deepEqual(q.assignment.seats.map((s) => [votesAllowed(q.policy, s.principal), s.rawWeight]), [[2n, 2n], [2n, 1n], [2n, 2n], [2n, 2n], [2n, 2n]]);
+  assert.deepEqual(q.assignment.seats.map((s) => [votesAllowed(q.policy, s.principal), s.rawWeight]), [[20n, 20n], [20n, 10n], [20n, 20n], [20n, 20n], [20n, 20n]]);
   const none = await read(fixture('hold'));
   assert.equal(votesAllowed(none.policy, none.assignment.seats[0]!.principal), 4n);
 });

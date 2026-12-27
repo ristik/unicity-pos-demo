@@ -19,7 +19,7 @@ export interface QualityDeps {
 const HEALTH = ['', 'faulted', 'stalled', 'inconsistent'];
 const MODE = ['On hold', 'Regular', 'Repair'];
 const MODE_TEXT = [
-  'No more than half of all votes belonged to validators rated as serving well, so nothing was changed.',
+  'Too few votes counted towards reliable service. The committee stayed the same.',
   'A normal election: validators with poor service can be replaced, and applicants with more stake can join.',
   'So many votes belonged to validators that had stopped taking part that little room was left for further failures. A repair election '
     + 'only removes validators that stopped.',
@@ -85,6 +85,7 @@ export function lastElectionCard(q: QualityModel, d: QualityDeps): HTMLElement {
       d.stat('age', `${d.hm(Number(seconds))} ago`, `${rounds} rounds · certified time ${d.utc(a.evaluatedAt.ucTime)}`)),
     h('p', {}, h('strong', {}, 'Result: '), REASON[Number(a.reason)] ?? `reason ${a.reason}`),
     h('p', { class: 'what' }, MODE_TEXT[mode] ?? ''),
+    q.last.evidence.counted !== 0n ? note('The election counted validators whose missed turns could be explained by the same small group of observers.') : '',
     left.length ? h('p', {}, h('strong', {}, 'Changes decided: '), left.join('; '), '.') : '');
 }
 
@@ -127,8 +128,8 @@ export function validatorsCard(q: QualityModel, d: QualityDeps): HTMLElement {
 function votesNotes(p: Policy): string[] {
   const limit = p.maxVotingStake === NO_CEILING ? '' : ` Stake above ${stake(p.maxVotingStake)} adds no votes.`;
   return [`Each full ${stake(p.bondUnit)} of stake can give one vote.${limit} A validator may for a while have fewer votes than its stake allows: `
-    + 'a newcomer or a changed key can start with fewer and gain the rest after good service, no one may hold more than a quarter of all '
-    + 'votes, and proven misbehaviour can cut votes to one.'];
+    + 'a newcomer or a changed key can start with fewer and gain the rest after good service. No validator may hold more than a quarter of all '
+    + 'votes.'];
 }
 
 /** How the contract rates service (src/p85/quality/Service.sol, classify). */
@@ -141,7 +142,7 @@ function ratingNotes(p: Policy): string[] {
       + 'the validators who recorded it hold more than half of the votes.',
     `“Good”: signatures at least ${good} by the lower estimate, and at least ${p.turnMin} turns of each kind with ${good} or more done. `
       + `“Below the limit”: signatures at most ${poor} by the upper estimate, or at least ${p.turnMin} turns of one kind missed with ${poor} `
-      + 'or less done. Missed consensus turns count only if those who took over after them hold at least a third of all votes.',
+      + 'or less done. Missed consensus turns count only when the validators who saw them hold more votes than the network can tolerate failing.',
   ];
 }
 

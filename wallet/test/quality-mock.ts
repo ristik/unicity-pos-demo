@@ -87,12 +87,14 @@ export const policyDigest = (policy: Fields): string =>
 export const answer = (f: Fixture, name: FnName): string => encodeOut(FN[name].out,
   name === 'vrQualityStatus' ? { ...f.status, policyDigest: policyDigest(f.policy) } : f[KEYS[QUALITY_READS.indexOf(name)]!]);
 
-/** Changes a recorded answer (that network had no ceiling) to a policy where at most 200 UCT counts: two votes each, and the second
- * validator has one vote for now although its stake allows two. */
+/** Changes a recorded answer (that network had no ceiling) to a policy where at most 200 UCT counts: twenty votes each, and the second
+ * validator has ten votes for now although its stake allows twenty. */
 export function capped(f: Fixture): Fixture {
+  f.policy.bondUnit = 10n * 10n ** 18n;
+  f.policy.minBond = 100n * 10n ** 18n;
   f.policy.maxVotingStake = 200n * 10n ** 18n;
   for (const seats of [f.assignment.seats, (f.lastAssessment as unknown as { evaluatedSeats: Fields[] }).evaluatedSeats]) {
-    seats.forEach((s, i) => { s.weight = s.rawWeight = i === 1 ? 1n : 2n; });
+    seats.forEach((s, i) => { s.weight = s.rawWeight = i === 1 ? 10n : 20n; });
   }
   return f;
 }

@@ -27,7 +27,7 @@ const FEES = 'uint64 baseFeeFloor,uint64 changeDenominator,address feeCollector'
 
 const f = (contract: Role, sig: string, out: string, extra: Partial<Fn> = {}): Fn => ({ contract, sig, out, ...extra });
 
-// Measured validator service: the structs of the registry's read views (contracts 08c989e49: src/p85/quality/QualityTypes.sol, src/vr/Quality.sol)
+// Measured validator service: the structs of the registry's read views (contracts edc51f19: src/p85/quality/QualityTypes.sol, src/vr/Quality.sol)
 const Q_CLOCK = 'uint64 progress,uint64 ucTime';
 const Q_INTERVAL = 'uint64 rounds,uint64 ucSeconds';
 const Q_RATE = 'uint16 num,uint16 den';
@@ -36,7 +36,7 @@ const Q_SEAT = 'uint64 id,uint64 generation,uint64 weight,uint64 rawWeight,bytes
 const Q_ROW = 'uint16 inclusions,uint16 lowerNum,uint16 lowerDen,uint16 upperNum,uint16 upperDen,uint8 rootTurns,uint8 rootSuccesses,uint32 nextCollectorWeight,uint8 evmTurns,uint8 evmSuccesses';
 const Q_CLASSES = 'uint16 healthy,uint16 poor,uint16 unmeasured,uint16 silent,uint16 poorVotes,uint16 poorRoot,uint16 poorEvm';
 const Q_ASSESSMENT = `uint64 attempt,bytes32 resultId,bytes32 predecessor,(${Q_CLOCK}) evaluatedAt,uint32 policyId,bytes32 policyDigest,bytes32 evidenceDigest,bytes32 queueDigest,uint8 mode,uint8 outcome,uint8 reason,(${Q_CLASSES}) classes,uint8[] departures`;
-const Q_EVIDENCE = `bytes32 origin,bytes32 trHash,bytes32 statHash,uint64 authorizedRound,uint8 profile,uint64 rootEpoch,uint64 shardEpoch,uint64 observationRound,bytes32 assignmentDigest,uint8 n,uint16 samples,uint64 collectorWeight,(${Q_ROW})[] rows`;
+const Q_EVIDENCE = `bytes32 origin,bytes32 trHash,bytes32 statHash,uint64 authorizedRound,uint8 profile,uint64 rootEpoch,uint64 shardEpoch,uint64 observationRound,bytes32 assignmentDigest,uint8 n,uint16 samples,uint64 collectorWeight,uint16 counted,(${Q_ROW})[] rows`;
 const Q_OFFER = `uint64 id,uint64 generation,uint256 principal,bytes32 bindingRef,bytes32 consentDigest,bytes32 lotsDigest,(${Q_POSITION}) completeAt,bool eligible,bool exitPending,(${Q_POSITION}) exitAt,uint64 removals,uint256 eligibleProgress,uint256 eligibleTime,bool deferNext`;
 const Q_CHANGE_REF = 'uint64 changeId,uint64 id,uint64 scheduledAt,uint64 scheduledTime,bytes32 payloadHash';
 const Q_QUEUE = `(${Q_OFFER})[] offers,(${Q_CHANGE_REF})[] removals,uint16 excluded,uint16 underbonded`;
