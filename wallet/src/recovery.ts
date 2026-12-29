@@ -528,7 +528,7 @@ async function openSession(w: Wallet, release: ReleaseRecovery, rec: ReturnRecor
   const generation = hx(release.generation);
   if ((rec.recovery && rec.recovery.generation !== generation) || !rec.burned) throw new WalletError('BadDeployment', 'return belongs to another generation or is uncertified');
   const cached = sessions.get(w);
-  const trust = await w.bridge.verifyWithTrust(async (trust) => trust);
+  const trust = await w.bridge.verifyRecoveryWithTrust(async (trust) => trust);
   let session = cached?.burned === rec.burned && cached.generation === generation && cached.trust === trust ? cached.session : undefined;
   if (session === undefined) {
     const authority = new RecoveryAuthority(trust, async (next) => w.persistAuthority(next));
@@ -577,7 +577,7 @@ function activeRecovery(rec: ReturnRecord, journal: RecoveryJournal): ReturnReco
 async function verifyComplete(w: Wallet, s: RecoverySession, endpoint: PortableComplete): Promise<Cursor> {
   bytes(endpoint.location.txHash, 32);
   const seq = uint(endpoint.seq);
-  const receipt = await w.bridge.verifyWithTrust((trust) => s.verifyComplete(trust, bytes(endpoint.location.proof), seq));
+  const receipt = await w.bridge.verifyRecoveryWithTrust((trust) => s.verifyComplete(trust, bytes(endpoint.location.proof), seq));
   if (!matches(receipt, endpoint.location)) throw new Error('Complete locator disagrees with its authenticated receipt');
   return { from: s.operationCount, prior: { seq, receipt: receipt.encoded }, gap: { seq } };
 }
@@ -594,10 +594,10 @@ async function replay(w: Wallet, s: RecoverySession, rec: ReturnRecord, journal:
     bytes(item.location.txHash, 32);
     if (uint(item.priorSeq) !== (cursor.prior?.seq ?? 0n)) throw new Error('checkpoint has the wrong preceding sequence');
     uint(item.nonce);
-    const packet = await w.bridge.verifyWithTrust((trust) => packetOf(s, trust, rec, cursor, item.cut));
+    const packet = await w.bridge.verifyRecoveryWithTrust((trust) => packetOf(s, trust, rec, cursor, item.cut));
     if (!packet.event) throw new Error('settlement is reconciled through the vault Paid receipt');
     const event = packet.event;
-    const receipt = await w.bridge.verifyWithTrust((trust) => s.verifyEvent(trust, bytes(item.location.proof), event));
+    const receipt = await w.bridge.verifyRecoveryWithTrust((trust) => s.verifyEvent(trust, bytes(item.location.proof), event));
     if (!matches(receipt, item.location)) throw new Error('checkpoint locator disagrees with its authenticated receipt');
     advanceCursor(cursor, packet, receipt.encoded);
     const state = 'state' in packet && packet.state ? hx(packet.state) : undefined;

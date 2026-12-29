@@ -1,15 +1,15 @@
 {
   "repository": "https://github.com/ristik/native-bridge-plugins.git",
-  "commit": "98a6100ec7425c5010fe9d5088310b892be11d55",
-  "branch": "fix/upstream-sdk",
+  "commit": "4e5a00fd50bfe18027dbef0de3c6a07083f033f9",
+  "branch": "main",
   "directory": "packages/native-bridge-plugin",
   "name": "@unicitylabs/native-bridge-plugin",
   "version": "0.1.0",
   "tarball": "unicitylabs-native-bridge-plugin-0.1.0.tgz",
-  "sha256": "902915af98d22fdef1345b3d8eba0637cb77b39d4eb6240a2fa7a3fa8d4014a0",
-  "integrity": "sha512-B3aw2MBSkOJeSZcakUX2KRcoxCLCPPABJRrj8P4RyNUM1vZ6QWdhjnhw9PsKvvzhHghO9bodPTJI3LFyhNXzfw==",
+  "sha256": "24c2d25608bb5a162b19490fe77899aa3d506e10809ac7eab0c071e1c2fa9fff",
+  "integrity": "sha512-WF32c1/z2vkuuKwSM1+PNOgWTv/GS/Vmg/yoxuKvINQ+x3dFO1CX/rqahZ5EAOxabFQnSD9KoJKv2z2aIiWsjQ==",
   "build": [
-    "git archive <commit> | tar -x",
+    "git archive <commit> package.json package-lock.json vendor packages/native-bridge-plugin | tar -x",
     "npm ci --ignore-scripts --no-audit --no-fund (repo root, with its vendored SDK and bridge-core tarballs)",
     "npm run build --workspace @unicitylabs/native-bridge-plugin (tsc -p tsconfig.json -> lib/)",
     "package.json: drop the file: dependencies on @unicitylabs/bridge-core and @unicitylabs/state-transition-sdk and declare both as peerDependencies \"*\" (written with JSON.stringify(p, null, 2), no trailing newline), so the wallet's own vendored SDK and bridge-core are used",
@@ -18,10 +18,10 @@
   "verified": "The SDK and bridge-core tarballs match the plug-in copies byte for byte.",
   "notes": "The certificate verifier is built from the plug-in source.",
   "toolchain": {
-    "node": "24.24.0",
-    "npm": "11.21.2",
-    "zlib": "1.4",
+    "node": "26.15.1",
+    "npm": "11.21.3",
+    "zlib": "1.2.12",
     "note": "The gzip digest is toolchain-dependent. tarSha256 identifies the unpacked tar stream."
   },
-  "tarSha256": "caffb9a768d0125ad1752b8efd2095cd15c760ac17e28762acb09f86041c1ad0"
+  "tarSha256": "c7bde158bf3cc64e9392126ec626703fbee9f166779d01bb67f2bea8847658ab"
 }
