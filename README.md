@@ -13,13 +13,13 @@ Open the wallet or registry in Firefox or Chromium. The next network starts with
 
 ### Inspect the validator registry
 
-Open `/demo/pos.html` on the announced origin. This page is read-only. See the next election, the last result, the current validators and applicants. Compare locked stake with the part that counts for votes and the votes each validator actually holds. The countdown uses both root rounds and certified time.
+Open `/demo/pos.html` on the announced origin. This page is read-only. See the next election, the last result, the current validators and applicants. Compare locked stake with the part that counts for votes and the votes each validator actually holds. The countdown uses both root rounds and certified time. The reward pool pays by certified time, with the rate expressed in UCT per 1,000 certified seconds.
 
 ## Next network
 
 The operator’s announcement gives the release URL and two inventory digests. For the demo, check the SHA-256 of the release directory’s `SHA256SUMS`. The validator container has its own inventory. Use the checked `manifest.json` for the chain ID, block-zero hash, RPC URL and trust pin. The release inventory also covers `nb2-release.json`. The wallet verifies its digest and uses the pinned history to check the bridge. See [building from the release](wallet/README.md#next-network).
 
-The reviewed package currently pins node revision `cde68259f2d3ba8f4087894387bf8485a2ba76e8` and wallet plug-in revision `98a6100ec7425c5010fe9d5088310b892be11d55`. Check the final release's `artifacts.sources.bft` and the bridge release's `bridge.sources` before building. A validator waiting to leave stays on duty and earns rewards until the handoff takes effect.
+Check the final release's `artifacts.sources.bft` and the bridge release's `bridge.sources` before building. The wallet requires the plug-in revision in its [provenance file](vendor/native-bridge-plugin.provenance.json) to match the release. A validator waiting to leave stays on duty and earns rewards until the handoff takes effect.
 
 ## Vendored packages
 

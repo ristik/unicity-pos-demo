@@ -51,7 +51,7 @@ A second page of the same bundle, served at `/demo/pos.html` (sources `src/pos/`
 `GET /api/v1/trustbases`. Each panel has an *explain* drawer that lists the calls behind it: the contract, the address, the function and
 arguments, the decoded result and the source line.
 
-On the governed network, the page reads the current assignment, policy, queue, status and last assessment at one block. The four cards show:
+On the governed network, the page reads the current assignment, policy, queue, status and last assessment at one block. The reward rate is in UCT per 1,000 certified seconds. The pool divides rewards by installed voting weight. The four cards show:
 
 - **Next election** counts down both root rounds and certified time. A handoff or unapplied records can delay it.
 - **Last election** identifies the decision and whether it concerns the current members. Older results do not rate the current committee.

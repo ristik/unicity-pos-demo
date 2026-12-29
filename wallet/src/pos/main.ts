@@ -485,7 +485,7 @@ function paramsCard(): HTMLElement {
     ['UC-time floor', `${n(pol.timeFloor)} s`, 'policy().timeFloor', 'minimum UC seconds after closure or retirement'],
     ['governance delay', `${P.delayRounds} rounds AND ${P.delaySeconds} s`, 'GovernanceParams.DELAY_*', 'a queued change activates at a later election boundary'],
     ['policy in force', `#${P.policyID}${Number(P.pending.state) ? ` · pending nonce ${n(P.pending.nonce)} (state ${n(P.pending.state)})` : ' · nothing pending'}`, 'currentPolicyID(), pending()', 'prospective only: never rewrites captured terms'],
-    ['reward rate', `${uct(P.rewardRate)} per 1,000 progress rounds`, 'currentRewardRate()', 'split by committed weight to operator payees'],
+    ['reward rate', `${uct(P.rewardRate)} per 1,000 certified seconds`, 'currentRewardRate()', 'split by committed weight to operator payees'],
     ['reward pool', rewardError ? rewardError
       : reward ? `${uct(reward.available)} available · ${uct(reward.credits)} credited`
       : chain.addresses.rewardPool || (published?.readLegacyRewardPool && legacyRewardPool === undefined)
