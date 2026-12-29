@@ -59,7 +59,18 @@ function poa(): Fixture {
   return f;
 }
 const current = (): Fixture => capped(withApplicants(fixture('hold')));
-const SCENARIOS: Record<string, Fixture | null> = { current: current(), older: fixture('removal'), none: start(), stale: current(), poa: poa(), old: null };
+function changedStakeValues(): Fixture {
+  const f = current();
+  f.policy.minBond = 120n * 10n ** 18n;
+  f.policy.maxVotingStake = 150n * 10n ** 18n;
+  const applicant = f.queue.offers.find((offer) => offer.id === 10n)!;
+  applicant.principal = 110n * 10n ** 18n;
+  applicant.eligible = false;
+  return f;
+}
+const SCENARIOS: Record<string, Fixture | null> = {
+  current: current(), changed: changedStakeValues(), older: fixture('removal'), none: start(), stale: current(), poa: poa(), old: null,
+};
 const blockTag = (): string => `0x${(SCENARIOS[state.scenario]?.block ?? 146).toString(16)}`;
 
 const bySelector = new Map<string, FnName>();
@@ -148,7 +159,7 @@ const checks: Record<string, (page: Page) => Promise<void>> = {
     assert.match(rows[0]!, /#1 .*400 UCT.*200 UCT.*20 \(22\.2%\).*40 of 40.*7 of 8.*8 of 8.*Good/s);
     assert.doesNotMatch(rows[0]!, /fewer for now/);
     assert.match(rows[1]!, /10 \(11\.1%\).*fewer for now: stake allows 20/s);
-    assert.match(await text(page, '.quality-validators'), /Stake above 200 UCT adds no votes/);
+    assert.match(await text(page, '.quality-validators'), /minimum bond is 100 UCT.*Stake above 200 UCT adds no votes/s);
     assert.match(rows[1]!, /#2 .*0 of 40.*no turns.*4 of 8.*Below the limit.*signatures, EVM block turns/s);
     assert.match(rows[2]!, /#3 .*4 of 8.*Below the limit.*consensus turns/s);
     assert.match(rows[3]!, /#4 .*6 of 8.*Not below the limit/s);
@@ -159,6 +170,17 @@ const checks: Record<string, (page: Page) => Promise<void>> = {
     assert.match(await text(page, '.quality-applicants'), /Preview/i);
     // nothing of the old page, and no internal words
     assert.doesNotMatch(await text(page, 'main'), /Committee now|renew|digest|profile|Hold\b|assessment|acknowledged|P85/);
+  },
+  async changed(page) {
+    await page.waitForSelector('.quality-validators');
+    const validators = await text(page, '.quality-validators');
+    assert.match(validators, /minimum bond is 120 UCT.*Stake above 150 UCT adds no votes/s);
+    const rows = await texts(page, '.quality-validators tbody tr');
+    assert.match(rows[0]!, /400 UCT.*150 UCT.*20 \(22\.2%\)/);
+    assert.match(rows[1]!, /fewer for now: stake allows 15/);
+    const waiting = await texts(page, '.quality-applicants tbody tr');
+    assert.match(waiting[0]!, /500 UCT 150 UCT 1 .*Eligible/);
+    assert.match(waiting.find((row) => row.startsWith('#10 '))!, /110 UCT.*Not eligible now.*minimum of 120 UCT/);
   },
   async older(page) {
     await page.waitForSelector('[data-quality="older"]');

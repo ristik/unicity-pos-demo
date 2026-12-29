@@ -127,7 +127,10 @@ export function validatorsCard(q: QualityModel, d: QualityDeps): HTMLElement {
 
 function votesNotes(p: Policy): string[] {
   const limit = p.maxVotingStake === NO_CEILING ? '' : ` Stake above ${stake(p.maxVotingStake)} adds no votes.`;
-  return [`Each full ${stake(p.bondUnit)} of stake can give one vote.${limit} A validator may for a while have fewer votes than its stake allows: `
+  return [`The minimum bond is ${stake(p.minBond)}. Each full ${stake(p.bondUnit)} of stake can give one vote.${limit}`,
+    'An election can bind a change to the minimum or voting limit. The next election applies it. '
+    + 'Until then, the current seats and votes reflect the earlier values.',
+    'A validator may for a while have fewer votes than its stake allows: '
     + 'a newcomer or a changed key can start with fewer and gain the rest after good service. No validator may hold more than a quarter of all '
     + 'votes.'];
 }
