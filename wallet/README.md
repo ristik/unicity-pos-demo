@@ -9,8 +9,8 @@ A minimal in-browser wallet for the Unicity demo: Vite + TypeScript, no framewor
   same key). It exports as 24 BIP-39 words or as 0x hex. The words are the key itself, taken as the mnemonic's entropy with no derivation path, so
   they are not a MetaMask seed. The bridge key k_w and each deposit's secret derive from it, so the export also shows the **deposit intent
   high-water mark**: keep that number with the key (a restored wallet finds its deposits with it; a lost secret is a lost deposit).
-- **Faucet** (`src/faucet.ts`): fetches the hCaptcha site key from `GET /api/network`, renders the widget explicitly, then sends
-  `POST /api/claim` with the `h-captcha-response` header and polls the receipt.
+- **Faucet** (`src/faucet.ts`): fetches the hCaptcha site key from `GET /faucet/api/network`, renders the widget explicitly, then sends
+  `POST /faucet/api/claim` with the `h-captcha-response` header and polls the receipt.
 - **Asset flow on native bridge v2** (`src/nb2.ts`, ported from native-bridge-plugins `wallet/core.ts`, following its `docs/nb2-wallet-guide.md`):
   deposit → mint → split → transfer to tab B → burn → redeem. There is no lock proof and no claim: the vault pays the redeem's recipient directly.
   Each step on the page has an *explain* drawer. It shows the requests the step made (method, path, status, sizes, timings, and the last few raw
@@ -26,7 +26,7 @@ A minimal in-browser wallet for the Unicity demo: Vite + TypeScript, no framewor
     Nothing is burned. *Burn* runs the preflight again on fresh state first.
   - **Redeem:** reads one `SegmentSealed` log per segment since `a`, builds the gap proofs, simulates, signs and sends, and waits for the payment's
     block to be certified. Right after a burn the verifier can answer `QuorumNotMet` until the EVM chain's seal registry has imported the burn's root
-    round (bft-core#1125); the step waits up to 2 minutes and builds again (nothing is sent meanwhile).
+    round ; the step waits up to 2 minutes and builds again (nothing is sent meanwhile).
 - **Two-tab handoff** (`src/handoff.ts`): *open tab B* opens `?w=b`, a second wallet with its own key and storage. Click *take part in handoff* in **both** tabs
   (it is opt-in, so a key import can never race a sender); the two tabs then find each other over a BroadcastChannel. The sender transfers the token to the other tab's key, stores the token as *sent*, and posts the token file; *Resend*
   posts it again if the other tab was closed or missed it. The receiver stores the file the moment it arrives (as *received, not verified*),
@@ -51,58 +51,14 @@ A second page of the same bundle, served at `/demo/pos.html` (sources `src/pos/`
 `GET /api/v1/trustbases`. Each panel has an *explain* drawer that lists the calls behind it: the contract, the address, the function and
 arguments, the decoded result and the source line.
 
-It starts from the **validator registry (VR, `0xff…03`)** and its **election module pointer** (`activeModule()`), and says which module is active:
+On the governed network, the page reads the current assignment, policy, queue, status and last assessment at one block. The reward rate is in UCT per 1,000 certified seconds. The pool divides rewards by installed voting weight. The four cards show:
 
-- **PoA** (`PoaElection`; recognised by its `moduleTag`, `keccak256("unicity.vr.poa.v1")`). The page labels it as **the intermediate mode before PoS**.
-  - *Identities:* each identity's owner, binding and **PoA state** (Applied, Admitted, Joining, Active, ExitRequested, Removing, Leaving, Exited, Parked).
-  - *Governance queue:* the Foundation multisig's queued changes with their state, both delays against the clock, and the expiry of a bound change (the
-    same data `ubft governance list` shows), the multisig's signers and nonce, and the next boundary.
-- **PoS** (`PosElectionAdapter` over P85; a module that names a liability holder). The existing custody, election and stake panels (below) are shown, reached
-  through VR: custody is VR's liability holder (`activeModule().meta.liabilityHolder`, checked against `holderAt(0)`) and names the election
-  (`custody.election()`). A *custody link* panel shows that VR ids equal custody StakingIDs: each committee member's root key hash in VR against
-  `positions(id)` in custody.
-- **Both modes:** the module (address, code hash, tag, health, work pending, stall deadline), VR's **output and boundary** state (the open output or the last
-  acknowledged one, with its members and bound changes), the committee in force, and the **live config**: committee limits (`nMin/nTarget/nMax`, `vMax/lMax/rMax`),
-  fee parameters (current and previous, effective block), the governance delays, the continuity rule, the change history (the partition changes among them) and the
-  scheduled activations.
-- **No VR** at the address (a network from before the registry): the page says so and shows the P85 view alone.
+- **Next election** counts down both root rounds and certified time. A handoff or unapplied records can delay it.
+- **Last election** identifies the decision and whether it concerns the current members. Older results do not rate the current committee.
+- **Current validators** compares full stake, stake that counts for votes, installed weight and measured service. A member can have fewer votes than its stake allows.
+- **Applicants** shows waiting conditions and the order in which eligible applicants are considered. A place in line does not guarantee a seat.
 
-The installed partition list is root-side state, not VR storage, so the page shows the partition *changes* VR handled (ReplaceAggregatorValidators, AddPartition,
-UpdatePartition), not the partition table. VR polls cheaply (seven calls) and reads everything when a pointer moves or every 30 s.
-
-The registry reads are tested against a fixture chain for both modes (`test/vr.test.ts`). Open the [public registry view](https://pos.staging.unicity.network/demo/pos.html) to inspect the live PoS generation.
-
-### The P85 panels (PoS, and networks without VR)
-
-- **Committee now:** `custody.lastAckedAssignment()`, then its `assignments`, `assignmentExposures` and `exposures`. The panel shows each
-  member's StakingID, owner, root key hash (with the UTB node id matched by `keccak256(sigKey)`), EVM key, committed weight q, bond lots,
-  generation and retirement state. It draws W as a weight bar with the root quorum ⌊2W/3⌋+1 and the EVM threshold ⌊W/2⌋+1. The *what if* box
-  takes members offline or changes their weights. That is local arithmetic only: live signer data is not public.
-- **Election:** `params()`, `thresholds()`, and the registry's `progress()` and `ucTime()`. It shows rounds and seconds to the next due point,
-  plus an ETA from the observed progress rate. The open result shows `result`, `frozenMembers` and `publication`, with its age against the
-  roots' 16,384-round rejection window. It also shows `lastAttemptResult` and the last registry records. The churn table evaluates M, turnover
-  < 1/3, D and overlap > 2/3 for the open result's candidate (`reader.committed(assignmentID)`). With no result open, it uses the
-  page's port of `Selection.sol` over the eligible identities. A hypothetical successor can be edited and evaluated next to it.
-- **Identities:** every ID in 1..`nextStakingID()`: position, lots, live index, exclusion, delegation, EVM key registration, retirement and
-  eligibility. A newly registered validator appears here before it is elected.
-- **UTB history:** the pinned, authenticated history (`src/trust.ts`, shared with the wallet). For each epoch it shows the EntryID, rounds,
-  members mapped to StakingIDs, quorum, and which predecessor members signed it with what weight. There is a link to the wallet's old-epoch check.
-- **Meta-parameters:** `custody.bondUnit/minBond/limits`, `election.params`, `policy()`, the governance delay, the reward rate, the pool and
-  the stake book, each with one line of meaning.
-
-The committee arithmetic (`src/pos/rules.ts`: quorum, Quantize, Continuity, Selection) is tested against the contracts' own vector files
-(`test/fixtures/p85/`, contracts 7b510f6b). Polling is sequential, with requests at least 250 ms apart and backoff on refusals. The page reads
-the clock and pointers every 8 s (`?poll=ms`). It reads everything else when a pointer changes or every 30 s, the trust bases every 20 s,
-and the parameters every 5 min. Immutable views are cached. The page reads the genesis PoS addresses from the same-origin
-`/release/manifest.json` and discovers active custody and election through the validator registry when available. The build's
-`VITE_POS_CUSTODY/ELECTION/REWARD_POOL` and the page's `?custody=&election=&rewardPool=` can override those addresses.
-For an existing generation whose public manifest omitted `pos.rewardPool`, publish `/demo/pos-deployment.json` with the same
-`genesis_hash` as the release and the verified `rewardPool` address from the generation's deployment record. When no reward pool
-address is published, the rest of the visualizer works and the reward pool row says it is not deployed in this generation.
-The trust pin is the wallet's:
-`VITE_TRUST_PIN` from the build, or the wallet's Network-settings developer override, which the page labels as such. It is never taken from
-the server or the URL. Without a pin, the UTB card says so and loads nothing. The page keeps its history under its own storage keys
-(`unicity-demo.<profile>.pos.trust.*`), so it never writes the wallet's.
+Check the block number and the warning if the page shows older data. The registry reads contract state from the selected RPC. The separate trust history is verified from the build's genesis EntryID. The page labels a developer override. Without a pin it cannot load the history.
 
 ## Configuration
 
@@ -110,7 +66,7 @@ Endpoints default to same-origin paths. The *Network settings* panel overrides t
 
 | setting | default | what |
 |---|---|---|
-| `rpc` | `/rpc/1451541132` on regen12, set by `VITE_EVM_CHAIN_ID` | EVM JSON-RPC, the public gateway's methods. The wallet's bridge reads need `eth_getLogs` (exactly one address and an explicit numeric window of at most 10,000 blocks), `eth_getBlockReceipts` `eth_getProof` for accounts and `unicity_getSealCompanionV1` besides `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`/`ByHash`, `eth_call`, `eth_estimateGas`, `eth_getTransactionReceipt`, `eth_getTransactionCount`, `eth_gasPrice`/fee reads, `eth_getBalance`, `eth_getCode` and `eth_sendRawTransaction`. |
+| `rpc` | `/rpc/<chain-id>` from `VITE_EVM_CHAIN_ID`, or `/rpc` in local development | EVM JSON-RPC, the public gateway's methods. The wallet's bridge reads need `eth_getLogs` (one address and either a block hash or an explicit numeric window of at most 10,000 blocks), `eth_getBlockReceipts`, `eth_getProof` for accounts and `unicity_getSealCompanionV1` besides `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`/`ByHash`, `eth_call`, `eth_estimateGas`, `eth_getTransactionReceipt`, `eth_getTransactionCount`, `eth_gasPrice`/fee reads, `eth_getBalance`, `eth_getCode` and `eth_sendRawTransaction`. |
 | `aggregator` | `/aggregator` | aggregator JSON-RPC. The SDK reads trust-base pages from `/api/v1/trustbases` on the same origin. |
 | `faucet` | `/faucet/api` | faucet API: `<faucet>/network`, `<faucet>/claim` |
 | `release` | `/release/nb2-release.json` (or `VITE_NB2_RELEASE`) | the deployment's native bridge v2 release manifest. Its trust bundle and `trust-base.genesis.entryid` are read beside it (the manifest's `trust.bundle` names the bundle). The wallet also checks the release digest before using its B1 authority and continuation calibration. |
@@ -131,19 +87,18 @@ send without broadcasting again. Existing returns can still finish with the pinn
 the original endpoint checks and the usual payment proofs. The page still fetches the published
 files on connect. A saved proof alone cannot send or confirm a transaction.
 
-The [public regen12 build](https://pos.staging.unicity.network/demo/) uses these values. Confirm them against the [repository release pins](../README.md#public-testnet) before building.
+### Next network
+
+Build from the verified release directory with the inventory digest from the operator's authenticated announcement. The builder checks the manifest, bridge release and genesis pin against that inventory. It derives the RPC path, root network, signed history pin and bridge digest from those files.
 
 ```sh
-export VITE_EVM_CHAIN_ID=1451541132
-export VITE_TRUST_PIN=0xeccee8b870b02a78a8fb24f4e71e51a74b95cb6e55e51a39e086577485fd6d69
-export VITE_NB2_RELEASE_SHA256=5a54561deae6b96f0f84cf347984e9f02faff9341632a9dfd6de8a73c653e13d
-export VITE_NB2_RELEASE_PLUGIN=72fda6d09f9b0ce74f44a1711f7091393e68c675
+npm ci
+npm run build:release -- "$RELEASE_DIR" "$RELEASE_DIGEST"
 ```
 
-The [vendored package](../vendor/native-bridge-plugin.provenance.json) is built from `e70a356ed69ce3895a071c3ad3f472b6d5a52ec2`.
-The compatibility pin above names the older plug-in recorded in the unchanged regen12 manifest.
-Use it only with that generation’s authenticated release digest. A release built with the bundled
-revision needs no compatibility override.
+Serve `dist/` under `/demo/` on the same origin as the release, RPC, faucet and aggregator. The wallet creates a separate profile for each chain ID. A new network starts with fresh settings and keys. No user setup is needed.
+
+The builder checks the release inventory, chain ID, block-zero hash, RPC URL, trust pin and matching plug-in revision. It uses the digest of `nb2-release.json` for the bridge limits. The release builder ignores shell overrides beginning with `VITE_`. Do not reuse the previous network's settings or keys.
 
 The wallet refreshes authenticated UTB history on expiry or a newer signer epoch. Return submissions also require finalized destination import of the epochs they use.
 
@@ -153,7 +108,7 @@ Native test admission requires a release that matches `VITE_NB2_RELEASE_SHA256` 
 
 **Return payer policy** is prefilled at connect with testnet defaults: the release’s `userGasLimit` and byte limits, and fee caps from the gateway’s current `eth_gasPrice` (the reference constants, with a note, if the price cannot be read; it is replaced once the price is readable). Text you typed or pasted is never overwritten; **reset to testnet defaults** restores the defaults. Review the ceilings before running. It sets the gas, byte, nonce and fee ceilings for the return and can list public HTTPS archive origins or the same-origin `/archive-rpc` proxy for an authenticated provider. The policy is held in the tab; after a reload the defaults are filled again. **Plan return** reports whether the measured ordinary route or continuation fits. Run **Burn** and choose a private destination outside the browser profile; a browser without the Save File picker (Firefox) downloads `nb2-return.private.json` and asks you to confirm it was saved before the burn continues. The wallet journals the signed request, saves the portable backup, and waits for the file to close successfully before submitting for certification. If the save fails, Run again to save and resume the same request. Keep the private file with your return records.
 
-**Redeem** shares payment and fee reconciliation across both routes. When continuation is active, press **Run** to authenticate the next Progress or gap receipt. Repeat until the vault records a certified `Paid` receipt. After a reload the wallet replays its certified checkpoints and reconciles any exact signed transaction still pending. Use the same payer and profile to resume in-flight progress. If an ordinary burn later exceeds its envelope, select the continuation option after reconciling any pending ordinary transaction. [NB2 v1.1 wallet guide](https://github.com/ristik/native-bridge-plugins/blob/main/docs/nb2-wallet-guide.md)
+**Redeem** shares payment and fee reconciliation across both routes. When continuation is active, press **Run** to authenticate the next Progress or gap receipt. Repeat until the vault records a certified `Paid` receipt. After a reload the wallet replays its certified checkpoints and reconciles any exact signed transaction still pending. Use the same payer and profile to resume in-flight progress. If an ordinary burn later exceeds its envelope, select the continuation option after reconciling any pending ordinary transaction. [NB2 v1.1 wallet guide](https://github.com/ristik/native-bridge-plugins/blob/4e5a00fd50bfe18027dbef0de3c6a07083f033f9/docs/nb2-wallet-guide.md)
 
 The payer pays market gas to settle. If the wallet reports a balance shortfall, add test UCT or wait for fees to fall. When the vault delays a payment that would close a seal, the wallet shows the next block at which the vault can pay. Run **Redeem** again to finish the same return once the network reaches that block.
 
@@ -171,8 +126,8 @@ gateway change is needed.
 | vault views, simulation, submission | `eth_call`, `eth_estimateGas`, `eth_sendRawTransaction` | bodies up to 4.5 MiB; two large bodies at once |
 | trust-base history | `GET /api/v1/trustbases` | same host |
 
-The gateway keys its rate limits on `X-Forwarded-For` (10 requests a second per address) and refuses a request without it: a production proxy sets it, and `e2e/serve.mjs` and the dev proxy add one.
-The plug-in backs off on 429 and busy 503, and halves a log window on a 413.
+The gateway keys its rate limits on `X-Forwarded-For` (20 requests a second per address, 400 overall) and refuses a request without it: a production proxy sets it, and `e2e/serve.mjs` and the dev proxy add one.
+Logs, block receipts, account proofs and block history proofs also share a limit of 4 per address and 40 overall. The plug-in backs off on 429 and busy 503, and halves a log window on a 413.
 
 ## Retries and reloads
 
@@ -203,10 +158,9 @@ go through the same store: one IndexedDB object store (`src/idb.ts`, namespaced 
 
 ## Limitations
 
-- **Mint admission is open (bft-core#1039).** Anyone who sees a mint request on its way to the aggregator can register a competing first state for the same token ID, and the deposit is then stranded
+- **Mint admission is open.** Anyone who sees a mint request on its way to the aggregator can register a competing first state for the same token ID, and the deposit is then stranded
   (the vault has no refund). Every deployment of this release is a test deployment with fake value.
-- **An over-limit history can not be returned yet.** A claim that outgrows the transaction-size and gas limits after its burn has no recovery (`CapacityExceeded`; continuation, bft-core#1108, is
-  deferred). The preflight exists to stop such a burn before it happens: the token then stays spendable on Unicity.
+- **Return limits.** A return may need several certified transactions. Check the route and fee budget before burning. If neither route fits, keep the token and retry planning later. Save the backup before submission and use the same payer and profile to resume.
 - **hCaptcha runs on the wallet's origin.** The faucet card loads hCaptcha's `api.js` at the top level of `/demo/`, on the same origin whose
   localStorage holds the burner keys (`unicity-demo.*.key`). A compromised or malicious hCaptcha script could read them. The keys are burner
   keys for test value only. A real wallet would isolate the captcha (a separate origin or iframe) or set a CSP.
@@ -236,7 +190,7 @@ ssh -N -L 18545:localhost:8545 -L 18088:localhost:8088 "${SERVER:?Set SERVER to 
 | `/api/*`, `/faucet/*` | `UPSTREAM_FAUCET` | `http://127.0.0.1:18088` |
 | `/release/*` | `UPSTREAM_NB2`, or `NB2_DIR=<local copy of GENERATION/bridge/nb2/public>` | `http://127.0.0.1:18081` |
 
-`NB2_DIR` is the easiest way to get the deployment's files: `sudo cp -r <GENERATION>/bridge/nb2/public ./nb2-public` on the server, `scp -r` it, and `NB2_DIR=./nb2-public npm run dev`.
+Point `NB2_DIR` at a verified local copy of the public release files. Run `NB2_DIR="$RELEASE_DIR" npm run dev`.
 The test simulator in `test/world.ts` builds certified account proofs for the table and vault and exercises the bundled plug-in.
 
 hCaptcha accepts only hostnames registered for the site key, so the faucet widget does not work on localhost. For local runs, fund the burner
@@ -265,8 +219,7 @@ Tab B can verify a received token offline during its UTB freshness window if its
 
 For a local browser fixture, run `npx tsx test/http-fixture.ts "$RELEASE_DIR"` from `wallet/`. Source the generated `pins.env` before building, point `serve.mjs --gateway` at `http://127.0.0.1:18551`, and use the generated `payer.json`. The fixture auto-funds its simulated accounts. The headless driver substitutes the native picker with a write to the private file named by BACKUP_PATH. It exercises the browser flow without the public deployment.
 
-The browser profile, and with it the tabs' keys and IndexedDB, lives in `PROFILE_DIR` (default: `unicity-demo-e2e-profile` in the OS temp directory). Successive runs therefore continue the same wallets. Delete the directory
-to start with new keys. Set `CHROME` if Chromium is not at the macOS default path, and `CHROME_ARGS` for flags such as `--no-sandbox`. The exit status is 1 if a step failed.
+The browser profile and its IndexedDB live in `PROFILE_DIR`. Successive runs continue the same wallets. Use a fresh directory for a new run. Set `CHROME` if Chromium is not at the macOS default path, and `CHROME_ARGS` for flags such as `--no-sandbox`. The exit status is 1 if a step failed.
 
 **Funding is manual.** The faucet's hCaptcha rejects localhost. Instead, send tab A some UCT (about 0.2 is plenty for a 0.1 deposit and the gas) from the private generation's funder account, signing on the server so the key stays there.
 Transfer verification needs no gas. Fund tab B only if it will make its own EVM return.
