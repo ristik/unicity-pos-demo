@@ -26,7 +26,7 @@ Compare the release URL `https://pos.staging.unicity.network/release` and both i
 | File | SHA-256 |
 | --- | --- |
 | [SHA256SUMS](https://pos.staging.unicity.network/release/SHA256SUMS) | `197bef8eed020aab7f19f739c2a49968b360f903e83299b60a7058c94cac2e00` |
-| [validator-container/SHA256SUMS](https://pos.staging.unicity.network/release/validator-container/SHA256SUMS) | `98ab3873aad342531fd5473dee38ea0c0932e750be5cf5db95fdb998fe217f03` |
+| [validator-container/SHA256SUMS](https://pos.staging.unicity.network/release/validator-container/SHA256SUMS) | `1bed48dba8e53925dbd2e8f4fc5efdd7c73878ce2c462852ee5969c8fe794400` |
 
 The verified [manifest](https://pos.staging.unicity.network/release/manifest.json) gives the [RPC endpoint](https://pos.staging.unicity.network/rpc/435413691), block-zero hash and trust pin. The release inventory also covers [nb2-release.json](https://pos.staging.unicity.network/release/nb2-release.json). The wallet checks its digest and uses signed history to verify the bridge.
 

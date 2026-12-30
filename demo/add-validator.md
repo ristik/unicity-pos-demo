@@ -6,9 +6,9 @@ Before the talk, complete steps 1–3. During the demo, follow the same identity
 
 ## 1. Verify and load the public image
 
-Use a Linux amd64 host with Docker, Python 3.11 or later, Bash, curl, jq and GNU coreutils. Synchronize the clock, use a persistent SSD and check the [host requirements](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/validator-handbook.md#quick-start-with-the-validator-container) and [BBR setup](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/validator-handbook.md#tcp-congestion-control). Allow outbound HTTPS and peer traffic. Make TCP ports 27652 and 29252 reachable on your public IPv4 address. Keep the operator, execution and Engine listeners private.
+Use a Linux amd64 host with Docker, Python 3.11 or later, Bash, curl, jq and GNU coreutils. Synchronize the clock, use a persistent SSD and check the [host requirements](https://github.com/ristik/bft-core/blob/10b726842db81ae47f8fc02d8f4caac65d86fd3d/docs/operations/validator-handbook.md#quick-start-with-the-validator-container) and [BBR setup](https://github.com/ristik/bft-core/blob/10b726842db81ae47f8fc02d8f4caac65d86fd3d/docs/operations/validator-handbook.md#tcp-congestion-control). Allow outbound HTTPS and peer traffic. Make TCP ports 27652 and 29252 reachable on your public IPv4 address. Keep the operator, execution and Engine listeners private.
 
-If you ran a validator on the previous testnet, follow the [stop instructions](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/testnet/UPGRADE.md#2-stop-your-old-validator-if-you-have-one) first. Use fresh keys and test UCT only.
+If you ran a validator on the previous testnet, follow the [stop instructions](https://github.com/ristik/bft-core/blob/10b726842db81ae47f8fc02d8f4caac65d86fd3d/docs/operations/testnet/UPGRADE.md#2-stop-your-old-validator-if-you-have-one) first. Use fresh keys and test UCT only.
 
 Compare the release URL and both inventory digests with the authenticated announcement. Start Bash in an empty directory and keep the same shell throughout. The checks verify both manifests, the trust pin and the public RPC before loading the image. Stop on any error.
 
@@ -17,7 +17,7 @@ set -euo pipefail
 umask 077
 RELEASE=https://pos.staging.unicity.network/release
 RELEASE_DIGEST=197bef8eed020aab7f19f739c2a49968b360f903e83299b60a7058c94cac2e00
-BUNDLE_DIGEST=98ab3873aad342531fd5473dee38ea0c0932e750be5cf5db95fdb998fe217f03
+BUNDLE_DIGEST=1bed48dba8e53925dbd2e8f4fc5efdd7c73878ce2c462852ee5969c8fe794400
 BUNDLE="$RELEASE/validator-container"
 curl -fsS --connect-timeout 8 --max-time 30 "$RELEASE/SHA256SUMS" -o release.sums
 curl -fsS --connect-timeout 8 --max-time 30 "$BUNDLE/SHA256SUMS" -o bundle.sums
@@ -44,13 +44,19 @@ test "$PIN" = "$(cat utb-genesis.id)"
 jq -e --argjson chain "$CHAIN_ID" --arg hash "$GENESIS_HASH" --arg pin "$PIN" --arg digest "$RELEASE_DIGEST" \
   '.format == "unicity.validator-container.v1" and .platform == "linux/amd64" and .chainId == $chain and .genesisHash == $hash and .utbGenesisId == $pin and .sourceReleaseSha256 == $digest' validator.json
 test "$RPC" = "${RELEASE%/release}/rpc/$CHAIN_ID"
-test "$HANDOFF_REVISION" = "$(jq -er .artifacts.sources.bft manifest.json)"
+if jq -e 'has("nodeRevision")' validator.json >/dev/null; then
+  # Both node binaries must have the same revision and SHA-256 digest.
+  jq -e '.nodeRevision == .handoffUbftRevision and .nodeSha256 == .handoffUbftSha256
+         and (.nodeRevision | test("^[0-9a-f]{40}$")) and (.nodeSha256 | test("^[0-9a-f]{64}$"))' validator.json
+else
+  test "$HANDOFF_REVISION" = "$(jq -er .artifacts.sources.bft manifest.json)"
+fi
 test "$CHAIN_ID" = "435413691"
 test "$GENESIS_HASH" = "0x58d7005b6d9bd95513a372a4d54d9af23fb307ecd36ec3b0251bed2ccdc2e1f0"
 test "$RPC" = "https://pos.staging.unicity.network/rpc/435413691"
 test "$PIN" = "0xd6b4de659e58707018fb638993ebdfd5e136c41af60e19be617060cfd264cb7e"
-test "$IMAGE_ID" = "sha256:100fc233fd1ff5df2e9e6ce3708105a54a9b123d024f5187b371aba63f349ded"
-test "$HANDOFF_REVISION" = "41a510db51d880c6f518b49da1c183f6781d4c09"
+test "$IMAGE_ID" = "sha256:8263ec9e7f145583fe738d59e12977e28c1229ac51cae9d10afae42a4e8432c4"
+test "$HANDOFF_REVISION" = "cafca777b7e836683b9c4f5b991dd12c64cae6c1"
 rpc_result() {
   curl -fsS --max-time 10 -H 'Content-Type: application/json' --data \
     "$(jq -nc --arg method "$1" --argjson params "$2" '{jsonrpc:"2.0",id:1,method:$method,params:$params}')" "$RPC" |
@@ -104,7 +110,7 @@ docker run -d --name unicity-node --restart=no --network host \
 docker logs --tail 50 unicity-node
 ```
 
-Keep the authority running across node restarts. Keep the volume and signing records together. Never copy the volume or start a second signer for the same identity. If the authority exits, stop signing and follow [authority loss](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/validator-handbook.md#authority-loss).
+Keep the authority running across node restarts. Keep the volume and signing records together. Never copy the volume or start a second signer for the same identity. If the authority exits, stop signing and follow [authority loss](https://github.com/ristik/bft-core/blob/10b726842db81ae47f8fc02d8f4caac65d86fd3d/docs/operations/validator-handbook.md#authority-loss).
 
 ## 3. Check readiness before funding
 
@@ -168,7 +174,7 @@ timeout 30s docker exec unicity-node ubft-validator status |
        certifiedTip, lastSignedUC, offer: .quality.identityOffer}'
 ```
 
-Check that `member` is true, the seat is set and the two epochs match. The certified tip should advance. Show the certificate signed by the node in `lastSignedUC`. To check who proposed the block, follow the [leader checks](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/testnet/UPGRADE.md#6-check-membership-and-signing). Keep watching the node through the next few elections.
+Check that `member` is true, the seat is set and the two epochs match. The certified tip should advance. Show the certificate signed by the node in `lastSignedUC`. To check who proposed the block, follow the [leader checks](https://github.com/ristik/bft-core/blob/10b726842db81ae47f8fc02d8f4caac65d86fd3d/docs/operations/testnet/UPGRADE.md#6-check-membership-and-signing). Keep watching the node through the next few elections.
 
 ## 6. Retire and reclaim the bond
 
@@ -185,7 +191,7 @@ docker exec unicity-node ubft-validator exit --yes
 docker exec unicity-node ubft-validator status
 ```
 
-Follow the [retirement and maturity checks](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/validator-handbook.md#check-pos-retirement-and-maturity) with the saved ID. Wait for zero live exposures and the holder retirement record. Preview the claim.
+Follow the [retirement and maturity checks](https://github.com/ristik/bft-core/blob/10b726842db81ae47f8fc02d8f4caac65d86fd3d/docs/operations/validator-handbook.md#check-pos-retirement-and-maturity) with the saved ID. Wait for zero live exposures and the holder retirement record. Preview the claim.
 
 ```bash
 docker exec unicity-node ubft validator claim --dry-run
