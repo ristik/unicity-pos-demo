@@ -505,7 +505,7 @@ After the handoff, check the installed votes and the signed trust history. Match
 
 [Presenter’s script](https://github.com/ristik/unicity-pos-demo/blob/main/demo/add-validator.md)
 
-<!-- Speaker: Start snapshot recovery before the talk. Verify the node against the public RPC and fund its payee with 101 test UCT. Show Identities, Election and Committee now. If the election is still pending, describe the pre-launch trial. Keep both containers running through retirement and the safe-stop check. -->
+<!-- Speaker: Start snapshot recovery before the talk. Verify the node against the public RPC and fund its payee with 101 test UCT. Show Applicants, Next election and Current validators. If the election is still pending, describe the pre-launch trial. Keep both containers running through retirement and the safe-stop check. -->
 
 ---
 

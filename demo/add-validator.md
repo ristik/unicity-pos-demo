@@ -81,12 +81,22 @@ test "$IMAGE" = "$IMAGE_ID"
 Use a new volume named for the verified chain ID. Check that the container names and host ports are free. The image reads the checkpoint catalog and verifies the snapshot against the genesis trust pin.
 
 ```bash
+VOLUME="unicity-validator-$CHAIN_ID"
+if docker volume inspect "$VOLUME" >/dev/null 2>&1; then
+  echo "Volume already exists: $VOLUME" >&2
+  exit 1
+fi
+
 read -rp 'Public IPv4 address for the P2P listeners: ' PUBLIC_P2P_IP
 docker volume create "$VOLUME"
 timeout 10m docker run --rm --network host -v "$VOLUME:/data" "$IMAGE" \
   init --announce-addresses "/ip4/$PUBLIC_P2P_IP" \
   --seed-url "$RELEASE/checkpoints" --utb-genesis-id "$PIN"
+```
 
+Record the payee printed by `init`. If initialization stops, confirm the container has exited before retrying with the same volume. Start the signing authority once, then start the node.
+
+```bash
 docker run -d --name unicity-authority --restart=no --network host \
   -v "$VOLUME:/data" "$IMAGE" authority
 docker run -d --name unicity-node --restart=no --network host \
@@ -94,7 +104,11 @@ docker run -d --name unicity-node --restart=no --network host \
 docker logs --tail 50 unicity-node
 ```
 
-Record the payee printed by `init`. If initialization stops, confirm the container has exited before retrying with the same volume. Start the signing authority once, then start the node.
+Keep the authority running across node restarts. Keep the volume and signing records together. Never copy the volume or start a second signer for the same identity. If the authority exits, stop signing and follow [authority loss](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/validator-handbook.md#authority-loss).
+
+## 3. Check readiness before funding
+
+Wait for the node to catch up. Check the genesis hash, trust pin, vote recording and the doctor output. If the status RPC is still starting or the doctor reports a follower, wait and check again. Check the clock and listeners on the host. Resolve disk failures before funding.
 
 ```bash
 timeout 45m bash -c 'until curl -fsS --max-time 4 http://localhost:29452/ 2>/dev/null | jq -e ".ready == true and (.followOnly // false) == false" >/dev/null; do sleep 10; done'
@@ -106,26 +120,18 @@ jq -e --arg hash "$GENESIS_HASH" --arg pin "$PIN" '
 docker exec unicity-node handoff-ubft validator doctor --root-rpc http://127.0.0.1:26852
 ```
 
-Keep the authority running across node restarts. Keep the volume and signing records together. Never copy the volume or start a second signer for the same identity. If the authority exits, stop signing and follow [authority loss](https://github.com/ristik/bft-core/blob/85079f1d024ac20ba2cba47aeeacc8a4a0b9bead/docs/operations/validator-handbook.md#authority-loss).
-
-## 3. Check readiness before funding
-
-Wait for the node to catch up. Check the genesis hash, trust pin, vote recording and the doctor output. If the status RPC is still starting or the doctor reports a follower, wait and check again. Check the clock and listeners on the host. Resolve disk failures before funding.
+Compare a finalized block with the public RPC. Repeat after a minute. Both comparisons must print `true` and the height must advance.
 
 ```bash
 read_block() {
-  curl -fsS -H 'Content-Type: application/json' --data \
+  curl -fsS --max-time 10 -H 'Content-Type: application/json' --data \
     "$(jq -nc --arg tag "$2" '{jsonrpc:"2.0",id:1,method:"eth_getBlockByNumber",params:[$tag,false]}')" "$1" |
     jq -e '.result | select((.number | test("^0x[0-9a-fA-F]+$")) and .hash)'
 }
 LOCAL=$(read_block http://localhost:18552 finalized)
 REMOTE=$(read_block "$RPC" "$(jq -r .number <<<"$LOCAL")")
 jq -en --argjson a "$LOCAL" --argjson b "$REMOTE" '$a.number == $b.number and $a.hash == $b.hash'
-```
 
-Compare a finalized block with the public RPC. Repeat after a minute. Both comparisons must print `true` and the height must advance.
-
-```bash
 FIRST=$(jq -er .number <<<"$LOCAL")
 sleep 60
 LOCAL=$(read_block http://localhost:18552 finalized)
@@ -133,8 +139,6 @@ REMOTE=$(read_block "$RPC" "$(jq -er .number <<<"$LOCAL")")
 jq -en --argjson a "$LOCAL" --argjson b "$REMOTE" '$a.number == $b.number and $a.hash == $b.hash'
 SECOND=$(jq -er .number <<<"$LOCAL")
 test "$(( SECOND ))" -gt "$(( FIRST ))"
-
-docker exec unicity-node ubft-validator join --yes
 ```
 
 ## 4. Fund the payee and join
@@ -144,14 +148,14 @@ Check the current minimum on the [validator page](https://pos.staging.unicity.ne
 To bond more, add `--bond 150` for example. Choose a multiple of 10 UCT and fund the full amount plus 1 UCT. If the minimum rises while you wait for funds, cover the difference and retry with a sufficient bond.
 
 ```bash
-timeout 30s docker exec unicity-node ubft-validator status
+docker exec unicity-node ubft-validator join --yes
 ```
 
 Leave the command running. It submits the application, consent, delegation and bond, then waits for election and activation. If interrupted, check status and confirm the first command ended before repeating it on the same volume.
 
-1. In **Identities**, find the applicant and its bond. Registration alone gives it no seat.
-2. In **Election**, watch both countdowns. The election requires **600 root rounds and 1,200 certified seconds**. A regular election can add or remove at most one seat in each direction for a committee of four to seven. An eligible applicant may need to wait through another election.
-3. In **Committee now**, compare the installed votes with the stake. Each full 10 UCT can give one vote, up to 20 votes at 200 UCT. A newcomer can start with fewer votes. The root quorum needs more than two thirds of the installed votes.
+1. In **Applicants**, find the applicant and its bond. Registration alone gives it no seat.
+2. In **Next election**, watch both countdowns. The election requires **600 root rounds and 1,200 certified seconds**. A regular election can add or remove at most one seat in each direction for a committee of four to seven. An eligible applicant may need to wait through another election.
+3. In **Current validators**, compare the installed votes with the stake. Each full 10 UCT can give one vote, up to 20 votes at 200 UCT. A newcomer can start with fewer votes. The root quorum needs more than two thirds of the installed votes.
 4. In **Trust base (UTB) history**, compare the epochs. The outgoing committee signs the successor entry after the handoff becomes final.
 
 ## 5. Check membership and signing
